@@ -299,7 +299,7 @@ export function setVisibility(settings: RoomSettings, visibility: RoomVisibility
  */
 export function sanitizeRoomName(raw: string): string {
   return raw
-    // eslint-disable-next-line no-control-regex
+    // oxlint-disable-next-line no-control-regex
     .replace(/[\u0000-\u001F\u007F]/g, ' ')
     .split(/\s+/)
     .filter(Boolean)
