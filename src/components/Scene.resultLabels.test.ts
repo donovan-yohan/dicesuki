@@ -1,23 +1,10 @@
-import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import ts from 'typescript'
 import { dieChipLabel, isBasicDiePresentation } from '../lib/basicDice'
 import { formatDiceShapeLabel } from '../lib/percentileRolls'
-
-const source = readFileSync('src/components/Scene.tsx', 'utf8')
-const parsed = ts.createSourceFile('Scene.tsx', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)
-const declarations = new Map<string, ts.FunctionDeclaration>()
-for (const statement of parsed.statements) {
-  if (ts.isFunctionDeclaration(statement) && statement.name) declarations.set(statement.name.text, statement)
-}
+import { compileSceneDeclarations } from '../test/sceneDeclarations'
 
 function labelFunction(name: string) {
-  const declaration = declarations.get(name)
-  if (!declaration) throw new Error(`Missing Scene label function ${name}`)
-  const compiled = ts.transpileModule(declaration.getText(parsed), {
-    compilerOptions: { target: ts.ScriptTarget.ES2020 },
-  }).outputText
-  return new Function('dieChipLabel', 'formatDiceShapeLabel', 'isBasicDiePresentation', `${compiled}; return ${name}`)(
+  return new Function('dieChipLabel', 'formatDiceShapeLabel', 'isBasicDiePresentation', `${compileSceneDeclarations(name)}; return ${name}`)(
     dieChipLabel, formatDiceShapeLabel, isBasicDiePresentation,
   ) as (die: Record<string, unknown>, inventory?: Map<string, unknown>) => string
 }

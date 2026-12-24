@@ -1,7 +1,5 @@
-import { readFileSync } from 'node:fs'
 import * as React from 'react'
 import { act, cleanup, render, screen } from '@testing-library/react'
-import ts from 'typescript'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { useDiceStore, type DieSettledState } from '../store/useDiceStore'
 import { useMultiplayerStore, type MultiplayerDie } from '../store/useMultiplayerStore'
@@ -9,20 +7,12 @@ import { formatBonus } from '../lib/diceHelpers'
 import { groupPercentileResults, percentileSumCorrection } from '../lib/percentileRolls'
 import { dieChipLabel } from '../lib/basicDice'
 import { aggregateSavedRollPlan, facesFromSettled } from '../lib/savedRollPlan'
+import { compileSceneDeclarations } from '../test/sceneDeclarations'
 
 // Exercise the production result renderer with real hooks/stores without
 // booting Scene's unrelated WebGL/auth/room graph. CSS geometry is qualified
 // separately through the full table in e2e/hud-layout.spec.ts.
-const source = readFileSync('src/components/Scene.tsx', 'utf8')
-const parsed = ts.createSourceFile('Scene.tsx', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)
-const names = new Set(['CHIP_STYLES', 'DiceChip', 'ResultDisplay', 'getResultDieLabel', 'getRollingDieLabel'])
-const declarations = parsed.statements.filter(node => {
-  if (ts.isFunctionDeclaration(node)) return names.has(node.name?.text ?? '')
-  return ts.isVariableStatement(node) && node.declarationList.declarations.some(declaration => names.has(declaration.name.getText(parsed)))
-})
-const compiled = ts.transpileModule(declarations.map(node => node.getText(parsed)).join('\n'), {
-  compilerOptions: { jsx: ts.JsxEmit.React, target: ts.ScriptTarget.ES2020 },
-}).outputText
+const compiled = compileSceneDeclarations('CHIP_STYLES', 'DiceChip', 'ResultDisplay', 'getResultDieLabel', 'getRollingDieLabel')
 const ResultDisplay = new Function(
   'React', 'useCallback', 'useMemo', 'useRef', 'useState', 'useEffect',
   'useDiceStore', 'useMultiplayerStore', 'formatBonus', 'groupPercentileResults',
