@@ -726,7 +726,7 @@ describe('dataSync', () => {
       })
       useSettingsStore.getState().setThemeId('neon-cyber-city')
       await signIn(fake, 'user-1', createRealTargets())
-      expect((serverRow(fake, 'inventory')?.data.dice as unknown[]).length).toBe(1)
+      expect(serverRow(fake, 'inventory')?.data.dice).toHaveLength(1)
       stopSync()
 
       // Brand-new account — no rows at all, so every target takes the
@@ -738,7 +738,7 @@ describe('dataSync', () => {
 
       const pushedInventory = serverRow(fake, 'inventory')?.data
       expect(pushedInventory?.dice).toEqual([])
-      expect((pushedInventory?.currency as { coins: number }).coins).toBe(0)
+      expect(pushedInventory?.currency).toHaveProperty('coins', 0)
       expect(serverRow(fake, 'settings')?.data.themeId).toBe(defaultTheme.id)
       expect(useInventoryStore.getState().dice).toEqual([])
       expect(useSettingsStore.getState().themeId).toBe(defaultTheme.id)

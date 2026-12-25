@@ -1,16 +1,10 @@
-import { readFileSync } from 'node:fs'
 import * as React from 'react'
-import ts from 'typescript'
 import { describe, expect, it, vi } from 'vitest'
+import { compileSceneDeclarations, sceneSource as source } from '../../test/sceneDeclarations'
 
-const source = readFileSync('src/components/Scene.tsx', 'utf8')
-const parsed = ts.createSourceFile('Scene.tsx', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)
-const lighting = parsed.statements.find(node => ts.isFunctionDeclaration(node) && node.name?.text === 'ThemedLighting')!
 // Execute the production lighting body; this fixture deliberately does not load
 // the room/auth/physics graph. Native acceptance covers the complete Canvas.
-const compiled = ts.transpileModule(lighting.getText(parsed), {
-  compilerOptions: { jsx: ts.JsxEmit.React, target: ts.ScriptTarget.ES2020 },
-}).outputText
+const compiled = compileSceneDeclarations('ThemedLighting')
 function elements(tree: React.ReactNode): React.ReactElement[] {
   if (!React.isValidElement<{ children?: React.ReactNode }>(tree)) return []
   return [tree, ...React.Children.toArray(tree.props.children).flatMap(elements)]

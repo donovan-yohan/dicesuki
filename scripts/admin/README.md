@@ -664,13 +664,14 @@ not this flag.
 
 ```bash
 npx vitest run scripts/admin/admin-cli.test.ts   # parsing, keys, provenance, plans, command gating
-npm run lint:admin                               # eslint over scripts/admin (.mjs + .ts)
+npm run lint:admin                               # oxlint over scripts/admin (.mjs + .ts)
 npm run test:db:supabase                         # live proof against a real Postgres + all migrations
 ```
 
-`npm run lint` runs `lint:admin` after the repo-wide pass. The repo's `--ext
-ts,tsx` is deliberately unchanged; `.eslintrc.cjs` carries a scoped override that
-gives `scripts/admin/**/*.mjs` Node globals and module parsing.
+`npm run lint` runs `lint:admin` after the repo-wide pass. The
+repo-wide pass deliberately covers only `.ts` and `.tsx`; `.oxlintrc.json` carries
+a scoped override that gives `scripts/admin/**/*.mjs` Node globals and turns on
+the checks `tsc` already makes for TypeScript files, such as `no-undef`.
 
 `supabase/tests/0031_admin_support_cli.test.mjs` imports the **same** plan
 builders the CLI uses and replays the SQL that `--dry-run` prints through

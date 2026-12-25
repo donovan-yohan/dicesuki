@@ -1,26 +1,15 @@
-import { readFileSync } from 'node:fs'
 import { act, renderHook } from '@testing-library/react'
-import ts from 'typescript'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { DiceBackendState } from '../contexts/DiceBackendContext'
 import { useMultiplayerDiceBackend } from '../hooks/useMultiplayerDiceBackend'
 import { useInventoryStore } from '../store/useInventoryStore'
 import { useMultiplayerStore } from '../store/useMultiplayerStore'
 import { useSettingsStore } from '../store/useSettingsStore'
+import { compileSceneDeclarations } from '../test/sceneDeclarations'
 
 // Execute Scene's exact routing callback with the real backend and spawn/store
 // transport. Canvas/physics rendering is covered separately in the browser.
-const source = readFileSync('src/components/Scene.tsx', 'utf8')
-const parsed = ts.createSourceFile('Scene.tsx', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)
-let routing: ts.VariableDeclaration | undefined
-function findRouting(node: ts.Node) {
-  if (ts.isVariableDeclaration(node) && node.name.getText(parsed) === 'handleAddDice') routing = node
-  ts.forEachChild(node, findRouting)
-}
-findRouting(parsed)
-const compiled = ts.transpileModule(`const ${routing!.getText(parsed)}`, {
-  compilerOptions: { target: ts.ScriptTarget.ES2020 },
-}).outputText
+const compiled = compileSceneDeclarations('handleAddDice')
 function sceneAddDice(backend: DiceBackendState) {
   return new Function('activeBackend', 'useCallback', `${compiled}; return handleAddDice`)(
     backend, (callback: unknown) => callback,
