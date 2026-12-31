@@ -59,6 +59,8 @@ function createRecordingContext(): RecordingContext {
       record.shadows.push(String(ctx.shadowColor))
       record.fonts.push(String(ctx.font))
     }),
+    strokeRect: vi.fn(),
+    createRadialGradient: vi.fn(() => ({ addColorStop: vi.fn() })),
     strokeText: vi.fn(() => {
       record.strokeTextCalls += 1
       record.strokes.push(String(ctx.strokeStyle))
@@ -137,6 +139,38 @@ describe('basic face renderers', () => {
     expect(resolveDiceMaterial('d20', 'rubber').faceRenderer)
       .not.toBe(getFaceRendererForShape('d20'))
     expect(resolveDiceMaterial('d20', 'metal').materialMaskRenderer).toBeDefined()
+  })
+})
+
+describe('telling 6 from 9', () => {
+  /** How many bars are painted over a face, past the background every renderer lays down. */
+  function bars(renderer: ReturnType<typeof getFaceRendererForShape>, value: number) {
+    const count = (face: number) => {
+      const { ctx } = createRecordingContext()
+      renderer(ctx, face, 512, '#8b5cf6')
+      return [vi.mocked(ctx.fillRect).mock.calls.length, vi.mocked(ctx.strokeRect).mock.calls.length]
+    }
+    const [plain, face] = [count(1), count(value)]
+    return { filled: face[0] - plain[0], outlined: face[1] - plain[1] }
+  }
+
+  it.each(['d6', 'd8', 'd10', 'd12', 'd20'] as const)('underlines them on every kind of %s', (shape) => {
+    for (const value of shape === 'd6' || shape === 'd8' ? [6] : [6, 9]) {
+      expect(bars(getFaceRendererForShape(shape, 'basic'), value)).toEqual({ filled: 1, outlined: 0 })
+      expect(bars(getFaceRendererForShape(shape), value)).toEqual({ filled: 1, outlined: 1 })
+    }
+  })
+
+  it('underlines them on rubber dice, and in the mask that keeps metal numbers matte', () => {
+    for (const value of [6, 9]) {
+      expect(bars(resolveDiceMaterial('d20', 'rubber').faceRenderer, value)).toEqual({ filled: 1, outlined: 1 })
+      expect(bars(resolveDiceMaterial('d20', 'metal').materialMaskRenderer!, value)).toEqual({ filled: 1, outlined: 1 })
+    }
+  })
+
+  it('leaves alone numbers that read only one way', () => {
+    for (const value of [8, 16, 19]) expect(bars(getFaceRendererForShape('d20', 'basic'), value).filled).toBe(0)
+    for (const value of [60, 90]) expect(bars(getFaceRendererForShape('d10tens', 'basic'), value).filled).toBe(0)
   })
 })
 

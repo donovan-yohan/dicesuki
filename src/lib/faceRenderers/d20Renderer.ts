@@ -10,6 +10,7 @@ import {
   BASIC_GLYPH_STYLE,
   EMBOSSED_GLYPH_STYLE,
   drawFaceGlyph,
+  fillNumeral,
   type FaceGlyphStyle,
 } from './glyphStyle'
 
@@ -42,7 +43,7 @@ export const renderD20Simple: FaceRenderer = (
   ctx.font = `bold ${canvasSize * 0.4}px Arial`
   ctx.textAlign = 'center'
   ctx.textBaseline = 'middle'
-  ctx.fillText(faceValue.toString(), centerX, triangleCentroidY)
+  fillNumeral(ctx, faceValue.toString(), centerX, triangleCentroidY, canvasSize * 0.4)
 }
 
 /**
@@ -142,5 +143,5 @@ export const renderD20Bordered: FaceRenderer = (
   ctx.font = `bold ${canvasSize * 0.35}px Arial`
   ctx.textAlign = 'center'
   ctx.textBaseline = 'middle'
-  ctx.fillText(faceValue.toString(), centerX, textY)
+  fillNumeral(ctx, faceValue.toString(), centerX, textY, canvasSize * 0.35)
 }

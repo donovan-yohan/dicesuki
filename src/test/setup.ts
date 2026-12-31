@@ -28,6 +28,7 @@ HTMLCanvasElement.prototype.getContext = vi.fn().mockImplementation((contextId) 
       fillRect: vi.fn(),
       fillText: vi.fn(),
       strokeText: vi.fn(),
+      strokeRect: vi.fn(),
       save: vi.fn(),
       restore: vi.fn(),
       beginPath: vi.fn(),
