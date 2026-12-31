@@ -5,8 +5,9 @@ import { useRollLibraryStore as library } from './useRollLibraryStore'
 import { useSavedRollsStore } from './useSavedRollsStore'
 import { catalog } from '../lib/monsterManual/catalog'
 import legacy from '../test/fixtures/legacyPriestKit.json'
-import { buildCreatureKitV2, kitFingerprint, validateStoredKit } from '../lib/monsterManual/features'
-import { buildCreatureKit, LIBRARY_LIMITS } from '../lib/rollLibrary'
+import { buildCreatureKit, buildCreatureKitV2 } from '../lib/monsterManual/creatureKit'
+import { validateStoredKit } from '../lib/monsterManual/features'
+import { LIBRARY_LIMITS } from '../lib/rollLibrary'
 const user = (id: string) => ({ id } as User)
 const token = () => library.getState().token!
 beforeEach(() => { localStorage.clear(); useAuthStore.setState({ status: 'loading', user: null }); useAuthStore.setState({ status: 'guest' }) })
@@ -28,21 +29,13 @@ describe('transactional device-local library', () => {
   l.removeGroup(t,group)
   expect(library.getState().data.groups.map(g=>g.id)).toContain('other-tab')
  })
- it('checks kit compare-and-swap against disk rather than a stale tab snapshot', () => {
-  const t=token(),l=library.getState(),old=validateStoredKit(legacy),instance=l.addCreature(t,old)
-  const scope=library.getState().scope!,disk=JSON.parse(localStorage.getItem(scope)!)
-  disk.instances[0].kit=buildCreatureKitV2(catalog.find(c=>c.name==='Priest')!)
-  const bytes=JSON.stringify(disk);localStorage.setItem(scope,bytes)
-  expect(()=>l.updateInstanceKit(t,instance,kitFingerprint(old),disk.instances[0].kit)).toThrow(/kit changed/i)
-  expect(localStorage.getItem(scope)).toBe(bytes)
- })
  it('repeats atomic kit imports as independent instances, persists collapse/name and preserves source snapshot', () => {
   const t = token(); const kit = buildCreatureKit(catalog[0]); const a = library.getState().addCreature(t, kit); const b = library.getState().addCreature(t, kit)
   expect(a).not.toBe(b); expect(library.getState().data.instances.map(i => i.displayName)).toEqual([kit.name, `${kit.name} 2`])
   library.getState().editInstance(t, a, { displayName: 'Alpha', collapsed: true })
   useAuthStore.setState({ status: 'loading' }); useAuthStore.setState({ status: 'guest' })
   expect(library.getState().data.instances[0]).toMatchObject({ displayName: 'Alpha', collapsed: true, kit })
-  library.getState().removeInstance(token(), a); expect(library.getState().data.instances.map(i => i.id)).toEqual([b])
+  library.getState().removeInstances(token(), [a]); expect(library.getState().data.instances.map(i => i.id)).toEqual([b])
  })
  it('groups move/remove without changing personal rolls, revisions or tombstones', () => {
   const personal = { id:'p', name:'Personal', createdAt:1, updatedAt:3, flatBonus:0, dice:[] }
@@ -107,9 +100,8 @@ describe('rejected library write barrier',()=>{
   moveRoll:()=>library.getState().moveRoll(token(),'personal',null),
   collapse:()=>library.getState().collapseUngrouped(token(),true),
   addCreature:()=>library.getState().addCreature(token(),kit),
-  updateKit:()=>library.getState().updateInstanceKit(token(),'saved',kitFingerprint(kit),kit),
   editInstance:()=>library.getState().editInstance(token(),'saved',{displayName:'Changed'}),
-  removeInstance:()=>library.getState().removeInstance(token(),'saved'),
+  removeInstances:()=>library.getState().removeInstances(token(),['saved']),
  }
  const rejected=[
   ['invalid JSON',()=>'{broken'],
@@ -176,26 +168,7 @@ describe('rejected library write barrier',()=>{
  })
 })
 
-describe('explicit feature snapshot update',()=>{
- it('replaces only the requested kit and keeps alias, collapse, order, time, duplicate and groups',()=>{
-  const l=library.getState(),t=token(),priest=catalog.find(c=>c.name==='Priest')!
-  const first=l.addCreature(t,validateStoredKit(legacy)),second=l.addCreature(t,validateStoredKit(legacy));l.editInstance(t,first,{displayName:'Sister Mira',collapsed:true});const group=l.addGroup(t,'Combat');l.moveRoll(t,'personal',group)
-  const before=library.getState().data,old=before.instances[0],next=buildCreatureKitV2(priest)
-  library.getState().updateInstanceKit(t,first,kitFingerprint(old.kit),next)
-  expect(library.getState().data).toEqual({...before,instances:[{...old,kit:next},before.instances[1]]})
-  expect(library.getState().data.instances[1].id).toBe(second)
-  useAuthStore.setState({status:'loading'});useAuthStore.setState({status:'guest'})
-  expect(library.getState().data.instances.map(i=>i.kit.version)).toEqual([2,1])
- })
- it('rejects stale fingerprints/tokens, removed instances and quota failure without replacing data',()=>{
-  const t=token(),id=library.getState().addCreature(t,validateStoredKit(legacy)),old=library.getState().data.instances[0],next=buildCreatureKitV2(catalog.find(c=>c.name==='Priest')!)
-  const before=library.getState().data
-  expect(()=>library.getState().updateInstanceKit(t,id,'stale',next)).toThrow();expect(library.getState().data).toBe(before)
-  const storage=vi.spyOn(Storage.prototype,'setItem').mockImplementation(()=>{throw new Error('quota')})
-  expect(()=>library.getState().updateInstanceKit(t,id,kitFingerprint(old.kit),next)).toThrow();expect(library.getState().data).toBe(before);storage.mockRestore()
-  library.getState().removeInstance(t,id);expect(()=>library.getState().updateInstanceKit(t,id,kitFingerprint(old.kit),next)).toThrow()
-  useAuthStore.setState({status:'loading'});useAuthStore.setState({status:'guest'});expect(()=>library.getState().updateInstanceKit(t,id,kitFingerprint(old.kit),next)).toThrow()
- })
+describe('stored spell and ability snapshots',()=>{
  it('isolates malformed nested v2 while retaining valid v1/v2 and groups on reload',()=>{
   const t=token();library.getState().addGroup(t,'Kept');library.getState().addCreature(t,validateStoredKit(legacy));library.getState().addCreature(t,buildCreatureKitV2(catalog.find(c=>c.name==='Priest')!))
   const scope=library.getState().scope!,raw=JSON.parse(localStorage.getItem(scope)!);const corrupt=structuredClone(raw.instances[1]);corrupt.id='corrupt-feature';corrupt.kit.features[0].sources[0].url='javascript:bad';raw.instances.push(corrupt);localStorage.setItem(scope,JSON.stringify(raw))

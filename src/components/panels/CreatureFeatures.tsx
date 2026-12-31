@@ -10,10 +10,9 @@ interface Props {
   state?: FeatureUiState
   onStateChange?: Dispatch<SetStateAction<FeatureUiState>>
   prefix?: string
-  sourceUrl: string
 }
 const field='ds-field px-2 text-sm'
-export function CreatureFeatures({features,disabled=false,onRoll,sourceUrl,state,onStateChange,prefix=''}:Props) {
+export function CreatureFeatures({features,disabled=false,onRoll,state,onStateChange,prefix=''}:Props) {
   const searchId=useId()
   const [local,setLocal]=useState<FeatureUiState>({choices:{},queries:{},expanded:{}})
   const ui=state??local,change=onStateChange??setLocal
@@ -43,6 +42,5 @@ export function CreatureFeatures({features,disabled=false,onRoll,sourceUrl,state
       </details>)}</div>
     </section>
   })}
-  {features.some(f=>f.sources.some(s=>s.url!==sourceUrl))&&<details className="text-xs text-theme-text-secondary"><summary className="field-focus-ring cursor-pointer rounded py-1">Spell sources</summary><div className="flex flex-wrap gap-x-3 gap-y-1 py-2">{Array.from(new Map(features.flatMap(f=>f.sources.filter(s=>s.url!==sourceUrl).map(s=>[s.url,{name:f.name,url:s.url}]))).values()).map(s=><a key={s.url} className="field-focus-ring rounded underline" href={s.url} target="_blank" rel="noopener noreferrer">{s.name}</a>)}</div></details>}
   </>
 }

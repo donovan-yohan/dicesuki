@@ -1,12 +1,10 @@
 import type { SavedRoll } from '../types/savedRolls'
 import type { Creature, Intent } from './monsterManual/types'
-import { creatureNotes, creatureText } from './monsterManual/creatureCopy'
-import { compileIntent } from './monsterManual/rollIntent'
 
 export interface KitCard {
   id: string
   label: string
-  role: Intent['role']
+  role: Exclude<Intent['role'], 'recharge'>
   target?: string
   variants: { id: string; label: string; roll: SavedRoll }[]
 }
@@ -19,31 +17,6 @@ export interface CreatureKit {
   notes: string[]
 }
 export const LIBRARY_LIMITS = { groups: 50, instances: 50, cards: 128, name: 80, memberships: 1000, bytes: 2 * 1024 * 1024 }
-export function buildCreatureKit(c: Creature): CreatureKit {
-  const cards: KitCard[] = []
-  const constants: string[] = []
-  function add(id: string, label: string, intent: Intent, target?: string) {
-    const modes = c.system === '5e' && intent.role !== 'damage' ? ['normal', 'advantage', 'disadvantage'] : []
-    const variants = modes.length ? modes.map(mode => ({ id: mode, label: mode, roll: compileIntent(c, { ...intent, mode }) }))
-      : c.system === 'pf2e' && intent.role === 'attack' ? [1, 2, 3].map(ordinal => ({ id: String(ordinal), label: `${ordinal === 3 ? '3rd+' : ordinal === 2 ? '2nd' : '1st'} attack`, roll: compileIntent(c, { ...intent, ordinal }) }))
-        : [{ id: 'normal', label: 'Normal', roll: compileIntent(c, intent) }]
-    cards.push({ id, label, role: intent.role, variants, ...(target ? {target: creatureText(target)} : {}) })
-  }
-  for (const a of c.actions) {
-    if (a.attackBonus !== undefined) add(`attack:${a.id}`, a.name, { role: 'attack', actionId: a.id }, a.target)
-    for (const d of a.damage) {
-      const label = `${a.name} · ${d.type} · ${d.timing}${d.choice ? ` · ${d.choice}` : ''}`
-      if (!d.recipe.count) constants.push(`${label}: ${d.recipe.bonus}`)
-      else add(`damage:${a.id}:${d.id}`, label, { role: 'damage', actionId: a.id, componentId: d.id }, a.target)
-    }
-  }
-  for (const s of c.saves) add(`save:${s.id}`, `${s.name} save`, { role: 'own-save', saveId: s.id })
-  return validateKit({ version: 1, name: c.name, provenance: { id: c.id, key: c.key, system: c.system, edition: c.edition, provider: c.provider, source: { ...c.source } }, cards, constants,
-    notes: creatureNotes([...c.notes, ...c.actions.flatMap(a => {
-      const details = [a.target, a.note].filter((v): v is string => !!v)
-      return details.length ? details.map(note => `${a.name}: ${note}`) : a.attackBonus === undefined && !a.damage.length ? [a.name] : []
-    })]) })
-}
 export function record(value: unknown): Record<string, unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Invalid saved kit object')
   return value as Record<string, unknown>
