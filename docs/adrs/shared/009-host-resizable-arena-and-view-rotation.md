@@ -81,6 +81,10 @@ Feasibility (from a code audit) confirms the pieces:
   side longer than twice `ARENA_MAX_HALF_EXTENT`.
 * A message without `area` MUST keep its old meaning (the standard 144 U² floor), so clients
   that predate sizes still work. A server that predates `area` ignores it.
+* A resize MUST NOT change a result. Each displaced die gets the nearest free floor of its own.
+  A small table can be too full for that, so a die that tumbles is turned to an identical pose
+  showing its kept result when it stops (`kept_face`, `turn_to_face`). Dice carried into a new
+  room follow the same rule. A roll or drag releases it.
 * Physics constants and dice MUST NOT scale with the table. The camera fits the walls, so a
   bigger floor is what draws the dice smaller.
 * The client offers Small, Medium, Large and Huge, which are 0.8, 1, 1.25 and 1.6 times the

@@ -438,8 +438,9 @@ pub const SPAWN_WALL_MARGIN: f32 = 1.6;
 /// - `2.2` (current): greater than the largest die diameter (~2 U for a circumradius
 ///   1.0 die) so stacked layers never spawn overlapping now that colliders match the
 ///   full-size meshes. For any in-range arena the layer-0 grid already holds a full
-///   `MAX_DICE` batch, so layering is the guarded overflow, never hit by a legal
-///   roll. Recommended `2.0`–`3.0` U.
+///   `MAX_DICE` batch, so layering is the guarded overflow. A small table needs
+///   three layers for a full batch; see `generate_spawn_position` for why the third
+///   drops from below. Recommended `2.0`–`3.0` U.
 pub const SPAWN_LAYER_SPACING: f32 = 2.2;
 
 /// Smallest arena half-extent (U) [`ArenaBounds::from_half_extents`] will produce.
@@ -452,9 +453,9 @@ pub const ARENA_MIN_HALF_EXTENT: f32 = 3.0;
 ///   playfield dense enough to find dice and bounds per-tick broad-phase cost.
 pub const ARENA_MAX_HALF_EXTENT: f32 = 24.0;
 /// Smallest floor area (U²) a host may choose for a room (Shared-ADR-009).
-/// - `84.0` (current): the least floor that drops a full [`crate::room::MAX_DICE`]
-///   batch in two layers. A smaller one starts the rest above the lid, and they
-///   settle on top of it. The client's `MIN_SOLO_FLOOR_AREA` mirrors this.
+/// - `84.0` (current): the least floor on which a full [`crate::room::MAX_DICE`]
+///   batch drops from under the lid and reliably settles, whatever the shape. The
+///   client's `MIN_SOLO_FLOOR_AREA` mirrors this.
 /// - No matching maximum: [`ARENA_MAX_HALF_EXTENT`] caps the longer side.
 pub const ARENA_MIN_FLOOR_AREA: f32 = 84.0;
 
@@ -757,6 +758,23 @@ impl PhysicsWorld {
             rb.set_linvel(vector![0.0, 0.0, 0.0], true);
             rb.set_angvel(vector![0.0, 0.0, 0.0], true);
         }
+    }
+
+    /// Opposite corners of the upright box around a body where it is right now.
+    #[must_use]
+    pub fn body_box(&self, handle: RigidBodyHandle) -> Option<([f32; 3], [f32; 3])> {
+        let body = self.rigid_body_set.get(handle)?;
+        let collider = self.collider_set.get(*body.colliders().first()?)?;
+        let offset = collider.position_wrt_parent().copied().unwrap_or_default();
+        let aabb = collider.shape().compute_aabb(&(body.position() * offset));
+        Some((aabb.mins.into(), aabb.maxs.into()))
+    }
+
+    /// Whether a body has stopped with its lowest point on the floor.
+    #[must_use]
+    pub fn is_on_floor(&self, handle: RigidBodyHandle) -> bool {
+        let still = self.rigid_body_set.get(handle).is_some_and(|body| body.linvel().norm() < 0.05);
+        still && self.body_box(handle).is_some_and(|(min, _)| min[1] < 0.1)
     }
 
     /// Step the physics simulation by one 60 Hz room tick: [`PHYSICS_SUBSTEPS`]

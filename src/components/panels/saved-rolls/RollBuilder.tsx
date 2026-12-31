@@ -108,10 +108,10 @@ export function RollBuilder({
   }
 
   /** Name chosen dice an edit gave up, since a smaller count can only hold so many. */
-  function show(next: Pad) {
+  function show(next: Pad, before = draft) {
     const kept = new Set(next.draft.filter(isDie).flatMap(getSpecificDieIds))
     const terms = new Set(next.draft.filter(isDie).map(die => die.id))
-    const lost = draft.filter(isDie).filter(die => terms.has(die.id)).flatMap(getSpecificDieIds).filter(id => !kept.has(id))
+    const lost = before.filter(isDie).filter(die => terms.has(die.id)).flatMap(getSpecificDieIds).filter(id => !kept.has(id))
     setHint(lost.length ? `Removed from this roll: ${lost.map(id => owned.find(die => die.id === id)?.name ?? 'an owned die').join(', ')}` : '')
     setPad(next)
   }
@@ -129,14 +129,14 @@ export function RollBuilder({
     const next = putDigits(from, digits)
     if (next.draft.length > MAX_FORMULA_TOKENS) { setHint('Remove a term to make room.'); return }
     if (!typing) remember()
-    show(next)
+    show(next, from.draft)
     setTyping({ from, digits })
   }
 
   function backspace() {
     if (typing && typing.digits.length > 1) {
       const digits = typing.digits.slice(0, -1)
-      show(putDigits(typing.from, digits))
+      show(putDigits(typing.from, digits), typing.from.draft)
       setTyping({ ...typing, digits })
     } else change(typing && !typedOver(typing.from) ? typing.from : pressBackspace(pad))
   }

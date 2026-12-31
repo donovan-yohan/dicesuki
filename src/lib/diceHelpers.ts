@@ -223,8 +223,7 @@ export interface DiceRange {
 /**
  * Calculate expected value range for a dice entry
  *
- * Accounts for keep/drop (only kept dice score), min/max clamps (which pull the
- * per-face bounds in, never outside the die's own range), success counting
+ * Accounts for keep/drop (only kept dice score), min/max clamps, success counting
  * (the range becomes a range of success *counts*, not a sum) and exploding
  * (the sum is open-ended, so `max` is the no-explosion bound flagged `open`).
  * Rerolling does not move either bound: it re-rolls within the same faces.
@@ -234,10 +233,10 @@ export function calculateDiceEntryRange(entry: DiceEntry): DiceRange {
   const dieMax = getEntryMax(entry)
   const quantity = getKeptDiceCount(entry)
 
-  // Clamps narrow the face range; they can never widen it past the real die.
-  const clampFace = (value: number) => Math.min(Math.max(value, dieMin), dieMax)
-  const lowFace = clampFace(entry.minimum ?? dieMin)
-  const highFace = Math.max(lowFace, clampFace(entry.maximum ?? dieMax))
+  // The same two steps, in the same order, as `clampFace` in savedRollPlan.
+  const clampFace = (face: number) => Math.min(Math.max(face, entry.minimum ?? face), entry.maximum ?? Infinity)
+  const lowFace = clampFace(dieMin)
+  const highFace = clampFace(dieMax)
 
   if (entry.countSuccesses) {
     // Successes are counted, not summed: every kept die contributes at most one

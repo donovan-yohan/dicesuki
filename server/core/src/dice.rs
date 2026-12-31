@@ -183,9 +183,10 @@ pub fn generate_roll_spin() -> Vector3<f32> {
 /// When a batch exhausts the layer-0 grid, overflow dice drop from a **higher
 /// layer** (`y += SPAWN_LAYER_SPACING`) with the grid restarting — a second
 /// handful dropped above the first — instead of clamping onto an occupied cell
-/// (the interpenetration bug this replaces). For any in-range aspect the layer-0
-/// grid already holds a full [`crate::room::MAX_DICE`] batch, so layering is a
-/// guarded overflow. `n` is the die's index across the room (existing dice count +
+/// (the interpenetration bug this replaces). A third layer drops from **below** the
+/// first, because above the second it would start inside or over the lid and come to
+/// rest on top of it. Every allowed arena holds a full [`crate::room::MAX_DICE`]
+/// batch in three layers. `n` is the die's index across the room (existing dice count +
 /// position within the batch), so successive batches keep fanning out.
 #[must_use]
 #[allow(clippy::cast_precision_loss)] // lane/row/layer indices are small integers — lossless in f32
@@ -219,7 +220,12 @@ pub fn generate_spawn_position(n: usize, bounds: &ArenaBounds) -> [f32; 3] {
         + rng.gen_range(-SPAWN_JITTER..SPAWN_JITTER);
     let z = (row as f32 - (rows - 1) as f32 / 2.0) * SPAWN_ROW_SPACING
         + rng.gen_range(-SPAWN_JITTER..SPAWN_JITTER);
-    let y = SPAWN_HEIGHT + layer as f32 * SPAWN_LAYER_SPACING;
+    let level = match layer {
+        0 | 1 => layer as f32,
+        2 => -1.0,
+        _ => (layer - 1) as f32,
+    };
+    let y = SPAWN_HEIGHT + level * SPAWN_LAYER_SPACING;
 
     [x, y, z]
 }
@@ -271,7 +277,7 @@ fn center_out_index(fill_order: usize, count: usize) -> usize {
 }
 
 /// Get vertices for convex hull collider based on dice type
-fn get_dice_vertices(dice_type: DiceType) -> Vec<Point<f32>> {
+pub(crate) fn get_dice_vertices(dice_type: DiceType) -> Vec<Point<f32>> {
     let s = DICE_SIZE;
     match dice_type {
         DiceType::D4 => {

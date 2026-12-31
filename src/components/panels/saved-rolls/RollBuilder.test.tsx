@@ -295,6 +295,14 @@ describe('RollBuilder', () => {
     expect(getSpecificDieIds(entry)).toEqual([steel.id, jade.id, bone.id])
   })
 
+  it('still says which owned dice are gone when a later digit brings only some back', () => {
+    const dice = Array.from({ length: 12 }, (_, i) => addNamedDie(`Lucky ${i + 1}`, 'd20'))
+    renderBuilder({ initialRoll: rollWithSources(dice.map(die => createSpecificDieRollSource(die.id)), { quantity: 12 }) })
+    tap('Select 12d20')
+    press('1', '0')
+    expect(screen.getByRole('alert')).toHaveTextContent('Removed from this roll: Lucky 11, Lucky 12')
+  })
+
   it('gives up generic dice before owned dice when the count shrinks', () => {
     const steel = addNamedDie('Steel d20', 'd20')
     const { onSave } = renderBuilder({

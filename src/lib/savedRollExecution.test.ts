@@ -773,6 +773,31 @@ describe('executePhysicalSavedRoll', () => {
     }
   })
 
+  it('drops a reroll the room answers too late to explode, instead of scoring half of it', async () => {
+    vi.useFakeTimers()
+    try {
+      const room = createFakeRoom([3], false)
+      const execution = run(makeRoll({ exploding: { on: 'max' } }, 3), room.backend)
+      await vi.advanceTimersByTimeAsync(0)
+      room.settle('die-1')
+      await vi.advanceTimersByTimeAsync(0)
+      await execution
+      expect(useDiceStore.getState().activeSavedRoll).not.toBeNull()
+
+      expect(useDiceStore.getState().restartSavedRollExecution!()).toBe(true)
+      await vi.advanceTimersByTimeAsync(5_001)
+      room.backend.roll()
+      room.settle('die-1')
+      await vi.advanceTimersByTimeAsync(0)
+      expect(useDiceStore.getState().activeSavedRoll).toBeNull()
+      expect(useDiceStore.getState().rollNotice).toMatch(/Timed out/)
+      expect(useDiceStore.getState().rollHistory.filter(row => row.calculation?.name === 'Advanced roll')).toHaveLength(1)
+    } finally {
+      useDiceStore.getState().reset()
+      vi.useRealTimers()
+    }
+  })
+
   it('claims the acknowledged table when a HUD roll overtakes an explosion spawn acknowledgement', async () => {
     vi.useFakeTimers()
     try {
@@ -1041,6 +1066,42 @@ describe('executePhysicalSavedRoll', () => {
   })
 
   describe('exploding', () => {
+    it('keeps the calculation when Roll is pressed before the reset dice have left', async () => {
+      const room = createFakeRoom([6, 2, 4])
+      await run(makeRoll({ exploding: { on: 'max' } }, 3), room.backend)
+      await room.quiesce()
+      const original = useMultiplayerStore.getState().removeDice
+      let leave = () => {}
+      useMultiplayerStore.setState({ removeDice: diceIds => {
+        leave = () => useMultiplayerStore.getState().handleServerMessage({ type: 'dice_removed', diceIds } as never)
+      } })
+      removeExplosionDice()
+      expect(useDiceStore.getState().restartSavedRollExecution!()).toBe(true)
+      leave()
+      room.backend.roll()
+      useMultiplayerStore.setState({ removeDice: original })
+
+      await waitFor(() => expect(useDiceStore.getState().rollHistory).toHaveLength(2))
+      expect(useDiceStore.getState().rollHistory.map(row => row.sum)).toEqual([11, 13])
+      expect(useDiceStore.getState().activeSavedRoll).toMatchObject({ name: 'Advanced roll', flatBonus: 3 })
+    })
+
+    it('does not bring back a die thrown out before the reset', async () => {
+      const room = createFakeRoom([6, 3, 2])
+      await run(makeRoll({ quantity: 2, exploding: { on: 'max' } }, 3), room.backend)
+      await room.quiesce()
+      const original = useMultiplayerStore.getState().removeDice
+      useMultiplayerStore.setState({ removeDice: diceIds => diceIds.forEach(id => room.backend.removeDie(id)) })
+      room.backend.removeDie(room.spawnLog[1].id)
+      removeExplosionDice()
+      useMultiplayerStore.setState({ removeDice: original })
+
+      const { recipe, plan } = useDiceStore.getState().activeSavedRoll!
+      expect(recipe!.dice[0].quantity).toBe(1)
+      expect(plan!.entries[0].groups).toHaveLength(1)
+      expect(activeTotal()).toBe(6 + 3)
+    })
+
     it('resets to the dice it asked for, which can then explode again', async () => {
       const room = createFakeRoom([6, 3, 6, 2, 6, 1, 5])
       await run(makeRoll({ quantity: 2, exploding: { on: 'max', limit: 2 } }, 3), room.backend)

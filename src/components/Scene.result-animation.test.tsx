@@ -113,6 +113,21 @@ describe('result animation content ownership', () => {
     expect(screen.queryByText('Mine')).toBeNull()
   })
 
+  it('shows everyone at the table the same total, and mine with its bonus when I look at my dice', () => {
+    const mine = load(fireball, { f: [5, 6] })
+    act(() => {
+      useDiceStore.setState(state => ({ settledDice: new Map(state.settledDice).set('t', settled('t', 4)) }))
+      useMultiplayerStore.setState({ localPlayerId: 'me', players: new Map([['me', {}], ['them', {}]] as never),
+        dice: new Map([...mine.map(die => [die.id, { id: die.id, ownerId: 'me', diceType: die.type }]), ['t', { id: 't', ownerId: 'them', diceType: 'd20' }]] as never) })
+    })
+    render(<ResultDisplay tableDice={mine} />)
+    expect(screen.getByTestId('edit-table-roll')).toHaveAccessibleName('Edit yours: Table total, total 15')
+    expect(screen.queryByText('+3')).toBeNull()
+    act(() => useMultiplayerStore.setState({ selectedPlayerId: 'me' }))
+    expect(screen.getByTestId('edit-table-roll')).toHaveAccessibleName('Edit roll: Fireball, total 14')
+    expect(screen.getByText('+3')).toBeInTheDocument()
+  })
+
   it('names a friend whose throw I missed without claiming a score for it', () => {
     useMultiplayerStore.setState({ localPlayerId: 'me', selectedPlayerId: 'them',
       players: new Map([['them', { id: 'them', displayName: 'Rowan', color: '#fff' } as never]]),

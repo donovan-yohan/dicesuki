@@ -46,9 +46,72 @@ pub fn detect_face_value(rotation: [f32; 4], dice_type: DiceType) -> u32 {
     best_value
 }
 
+/// Turn a die so it shows `face` where it now shows another, without changing the
+/// space it fills.
+///
+/// Dice are symmetrical, so for any two faces some turn maps the solid onto itself and
+/// one face onto the other. Nothing touching the die can tell the difference. Returns
+/// `rotation` unchanged for a face the die does not have.
+#[must_use]
+pub fn turn_to_face(rotation: [f32; 4], dice_type: DiceType, face: u32) -> [f32; 4] {
+    let faces = get_face_normals(dice_type);
+    let showing = detect_face_value(rotation, dice_type);
+    let normal_of = |value| faces.iter().find(|item| item.value == value).map(|item| item.normal.normalize());
+    let (Some(from), Some(to)) = (normal_of(face), normal_of(showing)) else { return rotation };
+
+    // Half a turn about any square axis when the two faces are opposite.
+    let align = UnitQuaternion::rotation_between(&from, &to).unwrap_or_else(|| {
+        let across = if from.x.abs() < 0.9 { Vector3::x() } else { Vector3::y() };
+        UnitQuaternion::from_axis_angle(&nalgebra::Unit::new_normalize(from.cross(&across)), std::f32::consts::PI)
+    });
+    // Then spin about that face until every other face lines up as well.
+    let axis = nalgebra::Unit::new_normalize(to);
+    let flat = |v: Vector3<f32>| v - to * v.dot(&to);
+    let misfit = |turn: &UnitQuaternion<f32>| faces.iter()
+        .map(|a| faces.iter().map(|b| (turn * a.normal.normalize() - b.normal.normalize()).norm()).fold(f32::INFINITY, f32::min))
+        .fold(0.0, f32::max);
+    let Some(side) = faces.iter().map(|item| flat(align * item.normal.normalize())).find(|v| v.norm() > 0.1) else { return rotation };
+    let turn = faces.iter()
+        .map(|item| flat(item.normal.normalize()))
+        .filter(|v| v.norm() > 0.1)
+        .map(|v| UnitQuaternion::from_axis_angle(&axis, side.cross(&v).dot(&to).atan2(side.dot(&v))) * align)
+        .min_by(|a, b| misfit(a).total_cmp(&misfit(b)))
+        .unwrap_or(align);
+
+    let pose = UnitQuaternion::from_quaternion(nalgebra::Quaternion::new(rotation[3], rotation[0], rotation[1], rotation[2])) * turn;
+    [pose.i, pose.j, pose.k, pose.w]
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn turning_to_any_face_leaves_the_solid_exactly_where_it_was() {
+        use crate::dice::get_dice_vertices;
+        let start = UnitQuaternion::from_euler_angles(0.4, 1.1, -0.7);
+        let place = |q: [f32; 4], v: &nalgebra::Point3<f32>| {
+            UnitQuaternion::from_quaternion(nalgebra::Quaternion::new(q[3], q[0], q[1], q[2])) * v
+        };
+        for kind in [DiceType::D4, DiceType::D6, DiceType::D8, DiceType::D10, DiceType::D10Tens, DiceType::D12, DiceType::D20] {
+            // The d6 collider is a cuboid, so its corners are not in the vertex table.
+            let corners = if kind == DiceType::D6 {
+                (0..8u8).map(|i| nalgebra::point![f32::from(i & 1) - 0.5, f32::from(i >> 1 & 1) - 0.5, f32::from(i >> 2) - 0.5]).collect()
+            } else {
+                get_dice_vertices(kind)
+            };
+            let rotation = [start.i, start.j, start.k, start.w];
+            for face in get_face_normals(kind) {
+                let turned = turn_to_face(rotation, kind, face.value);
+                assert_eq!(detect_face_value(turned, kind), face.value, "{kind:?}");
+                for corner in &corners {
+                    let at = place(turned, corner);
+                    let gap = corners.iter().map(|other| (place(rotation, other) - at).norm()).fold(f32::INFINITY, f32::min);
+                    assert!(gap < 0.01, "{kind:?} face {} moves a corner by {gap}", face.value);
+                }
+            }
+        }
+    }
     use std::f32::consts::PI;
 
     #[test]

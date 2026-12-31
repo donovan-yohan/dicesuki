@@ -113,8 +113,10 @@ test('a bigger solo table fills the same screen with smaller dice, and is rememb
   expect((await floor())[0] / medium).toBeCloseTo(1.6, 2)
   await expect(page.getByTestId('roll-grand-total')).toHaveText(/^\d+$/, { timeout: 20_000 })
 
-  // Shrinking around a settled table keeps every die inside the walls.
+  // Shrinking around a settled table keeps every die inside the walls, on the same faces.
+  const settled = await page.getByTestId('roll-grand-total').innerText()
   await choose('Small')
+  await expect(page.getByTestId('roll-grand-total')).toHaveText(settled, { timeout: 20_000 })
   await expect.poll(async () => (await floor())[0] / medium).toBeCloseTo(0.8, 2)
   await expect.poll(() => walls(page)).toEqual([0, 0, 390, 844])
   await page.getByRole('button', { name: 'Roll dice' }).click()

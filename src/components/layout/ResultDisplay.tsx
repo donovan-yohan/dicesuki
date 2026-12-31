@@ -74,17 +74,19 @@ export function ResultDisplay({ tableDice = [], onEdit, inert, railOpen, totalOn
   const spinning = [...rolling].filter(id => !filter || roomDice.get(id)?.ownerId === filter)
   const values = [...filtered.values()]
   const groups = groupPercentileResults(values)
-  const aggregate = roll?.plan ? aggregateSavedRollPlan(roll.plan, facesFromSettled(filtered)) : null
-  const bonus = roll?.flatBonus ?? 0
-  // Only loose dice need the double-zero correction. The plan already scores its own d100s.
-  const loose = aggregate ? values.filter(die => !aggregate.dice.has(die.diceId)) : values
-  const total = (aggregate?.total ?? bonus) + percentileSumCorrection(loose)
-    + loose.reduce((sum, die) => sum + die.value + (roll?.perDieBonuses.get(die.diceId) ?? 0), 0)
-
   const others = [...roomDice.values()].filter(die => local && die.ownerId !== local && (!filter || filter === die.ownerId))
   // A peer shares faces and shapes, not ownership or a private roll definition.
   const copy = Boolean(peer || (others.length && !tableDice.length && !roll))
   const mixed = others.length > 0 && !copy
+  // Bonuses are known only to whoever rolled. Leave them out of the table's total so everyone sees the same one.
+  const scoring = mixed ? null : roll
+  const aggregate = scoring?.plan ? aggregateSavedRollPlan(scoring.plan, facesFromSettled(filtered)) : null
+  const bonus = scoring?.flatBonus ?? 0
+  // Only loose dice need the double-zero correction. The plan already scores its own d100s.
+  const loose = aggregate ? values.filter(die => !aggregate.dice.has(die.diceId)) : values
+  const total = (aggregate?.total ?? bonus) + percentileSumCorrection(loose)
+    + loose.reduce((sum, die) => sum + die.value + (scoring?.perDieBonuses.get(die.diceId) ?? 0), 0)
+
   const oneOwner = others.length > 0 && others.every(die => die.ownerId === others[0].ownerId)
   const roller = copy && oneOwner ? players.get(others[0].ownerId) : undefined
   const ownName = mixed || copy ? undefined : roll?.name
@@ -95,16 +97,16 @@ export function ResultDisplay({ tableDice = [], onEdit, inert, railOpen, totalOn
   const usingPeerDice = copy && others.length > 0
   const action = usingPeerDice ? 'Use these dice' : mixed ? 'Edit yours' : 'Edit roll'
   const score = spinning.length ? '?' : values.length ? String(total) : ''
-  const privateScore = players.size > 1 && roll && Boolean(bonus || roll.plan?.formula || roll.perDieBonuses.size || aggregate?.isSuccessCounting || aggregate?.droppedCount)
+  const privateScore = players.size > 1 && scoring && Boolean(bonus || scoring.plan?.formula || scoring.perDieBonuses.size || aggregate?.isSuccessCounting || aggregate?.droppedCount)
 
   const chips = groups.map((group): Chip => {
     const pair = group.kind === 'percentile'
     const die = pair ? group.ones : group.die
     const scored = aggregate?.dice.get(die.diceId)
-    const zeroIsTen = die.value === 0 && scored && roll?.plan?.entries.find(entry => entry.entryId === scored.entryId)?.d10ZeroIsTen
+    const zeroIsTen = die.value === 0 && scored && scoring?.plan?.entries.find(entry => entry.entryId === scored.entryId)?.d10ZeroIsTen
     const face = pair ? group.value : zeroIsTen ? 10 : die.value
-    const modifier = scored?.bonus ?? ((roll?.perDieBonuses.get(die.diceId) ?? 0)
-      + (pair ? roll?.perDieBonuses.get(group.tens.diceId) ?? 0 : 0))
+    const modifier = scored?.bonus ?? ((scoring?.perDieBonuses.get(die.diceId) ?? 0)
+      + (pair ? scoring?.perDieBonuses.get(group.tens.diceId) ?? 0 : 0))
     const dropped = Boolean(scored && !scored.kept)
     return {
       id: die.diceId, label: `${pair ? 'D100' : dieChipLabel(die.type, die.presentation)}${dropped ? ' (dropped)' : ''}`,

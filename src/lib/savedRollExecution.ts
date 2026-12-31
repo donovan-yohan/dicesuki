@@ -666,14 +666,17 @@ export function removeExplosionDice(): void {
   const { activeSavedRoll: active, savedRollExecution } = useDiceStore.getState()
   if (!active?.plan || savedRollExecution) return
   const { dice, removeDice } = useMultiplayerStore.getState()
-  // Go by what is on the table: if the first die of a chain was thrown out, the next one stands in for it.
-  const onTable = { ...active.plan, entries: active.plan.entries.map((entry) => ({
-    ...entry, groups: entry.groups.map((group) => ({ ...group, memberIds: group.memberIds.filter((id) => dice.has(id)) })),
-  })) }
-  const extra = getExplosionDiceIds(onTable)
+  // Go by what is on the table: a die thrown out by hand takes its place in the
+  // recipe with it, and if it was the first of a chain the next one stands in.
+  const planned = new Set(getPlanDiceIds(active.plan))
+  const table = Array.from(dice.values()).filter((die) => planned.has(die.id)).map(toTableDie)
+  const left = active.recipe && rollOnTable(active.recipe, active.plan, table)
+  if (!left) return
+  const extra = getExplosionDiceIds(left.plan)
   if (!extra.length) return
   // Keep the extras in the plan until the room confirms, or they would count as added by hand for a moment.
-  useDiceStore.setState({ activeSavedRoll: { ...active, plan: withFreshWaves(onTable) }, rollNotice: null })
+  publishPlan(withFreshWaves(left.plan), left.recipe, extra)
+  useDiceStore.setState({ rollNotice: null })
   removeDice(extra)
 }
 
@@ -769,8 +772,9 @@ async function executeSavedRoll(
         useDiceStore.getState().savedRollExecution?.abort()
         const controller = new AbortController()
         const sequence = useMultiplayerStore.getState().rollStartedSequence
+        // Dice already on their way off the table are not part of the next throw.
         const ids = Array.from(useMultiplayerStore.getState().dice.values())
-          .filter((die) => die.ownerId === ownerId).map((die) => die.id)
+          .filter((die) => die.ownerId === ownerId && !active.replacingIds?.includes(die.id)).map((die) => die.id)
         useDiceStore.setState({ savedRollExecution: controller, rollNotice: null })
         // Preserve the previous completion claim until the ordered room ack:
         // its late roll_complete may still arrive before the new roll starts.
@@ -803,6 +807,9 @@ async function executeSavedRoll(
             await observeSavedRoll(thrown.plan, thrown.recipe, options, controller.signal)
           } catch (error) {
             if (!controller.signal.aborted) {
+              // If the room answers after this, nobody is left to reroll or explode
+              // its dice, so they must not score as the finished roll.
+              if (needsFollowUpWaves(recipe)) useDiceStore.getState().cancelSavedRollExecution()
               useDiceStore.getState().setRollNotice(
                 error instanceof Error ? error.message : 'Could not restart the saved roll.',
               )

@@ -123,6 +123,9 @@ that explosions added (`removeExplosionDice`). The dice the roll asked for stay
 where they lie, dice added by hand stay too, and the next throw can reroll and
 explode them afresh. History keeps the score as it was thrown.
 
+In a room, **Table total** adds up plain faces so everyone sees the same number, because
+bonuses are known only to whoever rolled. Your own name and bonus show under **Your dice**.
+
 Cancellation records nothing and cannot publish a stale plan, notice, history
 row, or follow-up spawn. Only the current observer can finish the sequence.
 Settle waits have no elapsed-time deadline: keeping the dice moving is not a
