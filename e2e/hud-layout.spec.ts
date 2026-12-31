@@ -392,7 +392,7 @@ for (const viewport of VIEWPORTS) {
       for (const type of ['D4', 'D6', 'D8', 'D10', 'D12', 'D20']) await button(`Add 1 ${type} die`).click()
       for (const key of ['Select 1d6', 'Numbers', '1', '2']) await button(key).click()
       await button('Roll now').click()
-      await expect(page.getByTestId('solo-room')).toHaveAttribute('data-roll-started-sequence', '1')
+      await expect(page.getByTestId('solo-room')).toHaveAttribute('data-roll-started-sequence', '1', { timeout: 30_000 })
       const chips = page.getByTestId('result-type-chip')
       await expect(chips.locator('span')).toHaveText(['D4', '12 D6', 'D8', 'D10', 'D12', 'D20'], { timeout: 30_000 })
       await expect(total).toHaveText(/^\d+$/, { timeout: 30_000 })

@@ -933,6 +933,7 @@ impl Room {
     /// now empty. Inspect `host_id` before and after to detect a transfer.
     pub fn remove_player(&mut self, player_id: &str) -> Vec<String> {
         self.players.remove(player_id);
+        self.let_go(player_id);
         let removed_dice_ids: Vec<String> = self.dice.iter()
             .filter(|(_, d)| d.owner_id == player_id)
             .map(|(id, _)| id.clone())
@@ -951,6 +952,18 @@ impl Room {
         }
         self.touch();
         removed_dice_ids
+    }
+
+    /// Drop every die this player is holding, theirs or not. Nobody is left to send
+    /// `drag_end`, and a die held forever blocks rolls, drags and resizes.
+    fn let_go(&mut self, player_id: &str) {
+        for die in self.dice.values_mut() {
+            if die.drag_state.as_ref().is_some_and(|drag| drag.dragger_id == player_id) {
+                die.drag_state = None;
+                die.resume_rolling();
+                self.is_simulating = true;
+            }
+        }
     }
 
     /// Remove another player immediately. The host role is checked in core so
@@ -1073,6 +1086,7 @@ impl Room {
             player.connected = false;
             player.disconnected_at = Some(Instant::now());
         }
+        self.let_go(player_id);
         if self.host_id.as_deref() == Some(player_id) {
             if let Some(new_host) = self.oldest_connected_player_id() {
                 self.host_id = Some(new_host);
@@ -3430,6 +3444,35 @@ mod tests {
             assert_eq!(after[&result.dice_id], Some(result.face_value));
         }
         assert!(room.set_arena("p1", 1.0, None).unwrap().is_some(), "a still table resizes at once");
+    }
+
+    #[test]
+    fn test_losing_connection_mid_drag_lets_go_of_the_die() {
+        for leaves in [false, true] {
+            let mut room = Room::new("t".to_string(), ArenaBounds::from_aspect_and_area(16.0 / 9.0, 368.64));
+            room.add_player(make_player("p1", "Host")).unwrap();
+            room.add_player(make_player("p2", "Guest")).unwrap();
+            room.host_id = Some("p1".to_string());
+            room.spawn_dice_with_physics("p1", vec![("held".to_string(), DiceType::D6)]).unwrap();
+            settled_faces(&mut room);
+            // The guest is the roller, so they may hold the host's die.
+            set_roller(&mut room, Some("p2"));
+            room.start_drag("p2", "held", [0.0; 3], [10.0, 3.0, 0.0]).unwrap();
+            assert!(room.set_arena("p1", 1.0, Some(144.0)).unwrap().is_none());
+
+            if leaves {
+                room.remove_player("p2");
+            } else {
+                room.mark_disconnected("p2");
+            }
+            assert!(settled_faces(&mut room)["held"].is_some());
+            for _ in 0..600 {
+                room.physics_tick();
+            }
+            assert!((room.bounds.half_x - 6.0).abs() < 1e-3, "the waiting table was applied");
+            assert!(!room.is_simulating);
+            room.start_drag("p1", "held", [0.0; 3], [0.0, 3.0, 0.0]).unwrap();
+        }
     }
 
     #[test]
