@@ -1,11 +1,19 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { useDiceStore } from '../../store/useDiceStore'
 import { useMultiplayerStore, type MultiplayerDie } from '../../store/useMultiplayerStore'
-import { quickActionState, executeMonsterIntent, executeAdmittedRoll } from './execution'
-import { buildCreatureKit } from '../rollLibrary'
+import { quickActionState, executeAdmittedRoll } from './execution'
+import { buildCreatureKit } from './creatureKit'
+import { compileIntent } from './rollIntent'
+import type { Creature, Intent } from './types'
+import type { SavedRollBackend } from '../savedRollExecution'
 import { createSavedRollPlan } from '../savedRollPlan'
 import { catalog } from './catalog'
 import { waitFor } from '@testing-library/react'
+
+/** The path a tap on a monster page takes. */
+function executeMonsterIntent(creature: Creature, intent: Intent, backend: SavedRollBackend, onBase: () => void) {
+  return executeAdmittedRoll(compileIntent(creature, intent), backend, onBase, { d10ZeroIsTen: true })
+}
 
 beforeEach(() => {
   useDiceStore.getState().cancelSavedRollExecution()
@@ -29,7 +37,7 @@ describe('native quick action admission', () => {
     expect(onBase).not.toHaveBeenCalled()
   })
   it('shares admission between persisted kit templates and direct/personal entry points', async () => {
-    const c = catalog[0]
+    const c = catalog.find(c => c.source.sourceId === 'guard')!
     const restored = JSON.parse(JSON.stringify(buildCreatureKit(c))).cards[0].variants[0].roll
     const backend = { clearAll: vi.fn(), removeDie: vi.fn(), addDie: vi.fn(() => 'pending-kit'), addGenericDie: vi.fn(() => 'pending-kit'), roll: vi.fn() }
     const pending = executeAdmittedRoll(restored, backend, vi.fn())
@@ -84,7 +92,7 @@ describe('native quick action admission', () => {
   it('cleans previous context after table replacement begins and spawn fails', async()=>{
     const previous={name:'Old',flatBonus:3,perDieBonuses:new Map<string,number>()}
     useDiceStore.setState({activeSavedRoll:previous})
-    const roll=buildCreatureKit(catalog[0]).cards[0].variants[0].roll
+    const roll=buildCreatureKit(catalog.find(c => c.source.sourceId === 'guard')!).cards[0].variants[0].roll
     const backend={clearAll:vi.fn(),removeDie:vi.fn(),addDie:vi.fn(()=>{throw new Error('spawn failed')}),addGenericDie:vi.fn(),roll:vi.fn()}
     await expect(executeAdmittedRoll(roll,backend,vi.fn())).rejects.toThrow('spawn failed')
     expect(backend.clearAll).toHaveBeenCalledOnce();expect(useDiceStore.getState().activeSavedRoll).toBeNull();expect(backend.roll).not.toHaveBeenCalled()

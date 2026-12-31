@@ -13,7 +13,8 @@ import type { PercentilePresentationFields } from '../../lib/percentileRolls'
 import { SavedRollsPanel } from './SavedRollsPanel'
 import { useAuthStore } from '../../store/useAuthStore'
 import { useRollLibraryStore as library } from '../../store/useRollLibraryStore'
-import { buildCreatureKit, LIBRARY_LIMITS } from '../../lib/rollLibrary'
+import { buildCreatureKit } from '../../lib/monsterManual/creatureKit'
+import { LIBRARY_LIMITS } from '../../lib/rollLibrary'
 import { catalog } from '../../lib/monsterManual/catalog'
 
 vi.mock('./BottomSheet', () => ({
@@ -145,7 +146,7 @@ describe('SavedRollsPanel room execution', () => {
       const reset=screen.getByRole('button',{name:'Reset this library'})
       fireEvent.click(reset);expect(localStorage.getItem(scope)).toBe(raw)
       confirm.mockReturnValue(true);fireEvent.click(reset)
-      expect(confirm).toHaveBeenLastCalledWith(expect.stringMatching(/groups.*creatures.*personal rolls/i))
+      expect(confirm).toHaveBeenLastCalledWith(expect.stringMatching(/groups.*monsters.*your own rolls/i))
       expect(screen.queryByRole('button',{name:'Reset this library'})).not.toBeInTheDocument()
       expect(screen.queryByRole('alert')).not.toBeInTheDocument()
       expect(library.getState().token).not.toBe(old)
@@ -155,7 +156,7 @@ describe('SavedRollsPanel room execution', () => {
   })
 
   it('keeps valid recovered creature recipes executable through native room admission without rewriting rejected bytes',async()=>{
-    const scope=library.getState().scope!,kit=buildCreatureKit(catalog[0])
+    const scope=library.getState().scope!,kit=buildCreatureKit(catalog.find(c=>c.source.sourceId==='guard')!)
     const raw=JSON.stringify({version:1,groups:[],memberships:{},ungroupedCollapsed:false,instances:[{id:'kept',displayName:'Recovered',createdAt:1,collapsed:false,kit},{id:'bad',kit:{}}]})
     localStorage.setItem(scope,raw);useAuthStore.setState({status:'loading'});useAuthStore.setState({status:'guest'})
     const roll=vi.fn(()=>useMultiplayerStore.setState(s=>({rollStartedSequence:s.rollStartedSequence+1,lastRollStartedDiceIds:['recovered-die']})))
@@ -165,7 +166,8 @@ describe('SavedRollsPanel room execution', () => {
     })
     expect(screen.queryByText('Loading library…')).not.toBeInTheDocument()
     expect(screen.getByRole('alert')).toHaveTextContent(/read.only/i)
-    fireEvent.click(screen.getByRole('tab',{name:'Monster Manual'}))
+    fireEvent.click(screen.getByRole('tab',{name:'Monster rolls'}))
+    fireEvent.click((await screen.findByText('Recovered',{selector:'strong'})).closest('button')!)
     fireEvent.click(screen.getAllByRole('button',{name:/^Roll Recovered .*1d20/})[0])
     await waitFor(()=>expect(onClose).toHaveBeenCalledOnce())
     expect(roll).toHaveBeenCalledOnce();expect(useDiceStore.getState().activeSavedRoll?.name).toContain('Recovered')

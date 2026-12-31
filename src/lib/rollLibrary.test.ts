@@ -1,18 +1,20 @@
 import { describe, it, expect } from 'vitest'
 import { catalog } from './monsterManual/catalog'
-import { buildCreatureKit, validateKit, validateKitRoll } from './rollLibrary'
+import { buildCreatureKit } from './monsterManual/creatureKit'
+import { validateKit, validateKitRoll } from './rollLibrary'
 
 describe('complete saved creature snapshots', () => {
-  it('derives every supported card and variants for all eight sources', () => {
-    const totals = { '5e': [9, 8, 10, 12], pf2e: [9, 9, 8, 7] }
+  it('derives every supported card and variants for the first eight monsters', () => {
+    const first = ['guard', 'priest', 'giant-spider', 'young-red-dragon', 'Aktz95gNNzfAiTzk', 'h4gPulyY9uzkAbyo', 'BWm17BRQYGMLqtNe', 'Twvzy1yRo6m6dM8D']
+    const totals = { '5e': [10, 11, 11, 13], pf2e: [9, 9, 8, 7] }
     for (const system of ['5e', 'pf2e'] as const) {
-      const creatures = catalog.filter(c => c.system === system && c.source.sourceId !== 'JFmFuoOzCwc3hA1H')
+      const creatures = first.map(id => catalog.find(c => c.source.sourceId === id)!).filter(c => c.system === system)
       expect(creatures.map(c => buildCreatureKit(c).cards.length)).toEqual(totals[system])
       for (const c of creatures) {
         const kit = buildCreatureKit(c)
         expect(validateKit(JSON.parse(JSON.stringify(kit)))).toEqual(kit)
         expect(kit.provenance.source).toEqual(c.source)
-        expect(kit.cards.filter(x => x.role === 'own-save').length).toBe(system === '5e' ? 6 : 3)
+        expect(kit.cards.filter(x => x.role === 'own-save').length).toBe(system === '5e' ? 7 : 3)
         for (const card of kit.cards) {
           expect(card.variants.length).toBe(card.role === 'attack' || (card.role === 'own-save' && system === '5e') ? 3 : 1)
           for (const v of card.variants) expect(v.roll.dice[0].perDieBonus).toBe(0)
@@ -21,8 +23,8 @@ describe('complete saved creature snapshots', () => {
     }
   })
   it('retains exact save oracles, MAP, mixed damage, constants and DC notes', () => {
-    const five = catalog.filter(c => c.system === '5e').map(buildCreatureKit)
-    expect(five.map(k => k.cards.filter(c => c.role === 'own-save').map(c => c.variants[0].roll.flatBonus))).toEqual([[1,1,1,0,0,0],[0,0,1,1,3,1],[2,3,1,-4,0,-3],[6,4,9,2,4,8]])
+    const five = ['guard', 'priest', 'giant-spider', 'young-red-dragon'].map(id => buildCreatureKit(catalog.find(c => c.source.sourceId === id)!))
+    expect(five.map(k => k.cards.filter(c => c.role === 'own-save').map(c => c.variants[0].roll.flatBonus))).toEqual([[1,1,1,0,0,0,1],[0,0,1,1,3,1,0],[2,3,1,-4,0,-3,3],[6,4,9,2,4,8,0]])
     const guard = buildCreatureKit(catalog.find(c => c.system === 'pf2e' && c.name === 'Guard')!)
     const agile = guard.cards.find(c => c.role === 'attack' && /fist/i.test(c.label))!
     expect(agile.variants.map(v => v.roll.flatBonus)).toEqual([7,3,-1])

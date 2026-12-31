@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { catalog } from './catalog'
-import { getCreatureFeatures, compileFeatureIntent, buildCreatureKitV2, validateStoredKit } from './features'
+import { getCreatureFeatures, compileFeatureIntent, buildCreatureKitV2 } from './creatureKit'
+import { validateStoredKit } from './features'
 import oracles from '../../test/fixtures/featureOracles.json'
 import legacy from '../../test/fixtures/legacyPriestKit.json'
 const actor = (id: string) => catalog.find(c => c.source.sourceId === ({priest:'priest',dragon:'young-red-dragon',spider:'giant-spider',scorpion:'BWm17BRQYGMLqtNe',kobold:'JFmFuoOzCwc3hA1H'}[id]))!

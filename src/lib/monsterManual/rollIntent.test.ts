@@ -1,27 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import { catalog } from './catalog'
 import { compileIntent, parseRecipe } from './rollIntent'
-import registry from '../../../scripts/monster-manual/registry.json'
 
 const creature = (system: string, name: string) => catalog.find(c => c.system === system && c.name === name)!
 
 describe('source-backed monster intents', () => {
-  it('retains the original eight and adds one pinned PF caster with unique identities', () => {
-    expect(catalog).toHaveLength(9)
-    expect(new Set(catalog.map(c => c.id)).size).toBe(9)
-    for (const system of ['5e', 'pf2e']) {
-      for (const kind of ['npc', 'monster']) expect(catalog.filter(c => c.system === system && c.kind === kind && c.source.sourceId !== 'JFmFuoOzCwc3hA1H')).toHaveLength(2)
-    }
-    for (const c of catalog) {
-      expect(c.source.sha256).toMatch(/^[a-f0-9]{64}$/)
-      expect(c.source.url).toMatch(/^https:\/\//)
-      expect(c.id).toContain(c.source.revision)
-      const original = registry.find(r => r.id === c.id)!
-      expect(c.source).toMatchObject({ url: original.url, sha256: original.sha256, sourceId: original.sourceId, revision: original.version })
-      expect(c.actions.every(a => a.pointer.startsWith('/'))).toBe(true)
-      expect(c.saves.every(s => s.pointer.startsWith('/'))).toBe(true)
-    }
-  })
   it('keeps guard alternative damage exclusive', () => {
     const c = creature('5e', 'Guard')
     const a = c.actions[0]

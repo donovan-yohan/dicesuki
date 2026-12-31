@@ -1,0 +1,414 @@
+{
+ "adult-brass-dragon/Breath Weapons": {
+  "data": "",
+  "text": "13d6"
+ },
+ "adult-bronze-dragon/Breath Weapons": {
+  "data": "",
+  "text": "12d10"
+ },
+ "adult-copper-dragon/Breath Weapons": {
+  "data": "",
+  "text": "12d8"
+ },
+ "adult-gold-dragon/Breath Weapons": {
+  "data": "",
+  "text": "12d10"
+ },
+ "adult-silver-dragon/Breath Weapons": {
+  "data": "",
+  "text": "13d8"
+ },
+ "air-elemental/Whirlwind": {
+  "data": "",
+  "text": "3d8+2 1d6"
+ },
+ "ancient-brass-dragon/Breath Weapons": {
+  "data": "",
+  "text": "16d6"
+ },
+ "ancient-bronze-dragon/Breath Weapons": {
+  "data": "",
+  "text": "16d10"
+ },
+ "ancient-copper-dragon/Breath Weapons": {
+  "data": "",
+  "text": "14d8"
+ },
+ "ancient-gold-dragon/Breath Weapons": {
+  "data": "",
+  "text": "13d10"
+ },
+ "ancient-silver-dragon/Breath Weapons": {
+  "data": "",
+  "text": "15d8"
+ },
+ "androsphinx/Roar": {
+  "data": "",
+  "text": "8d10"
+ },
+ "assassin/Sneak Attack (1/Turn)": {
+  "data": "",
+  "text": "4d6"
+ },
+ "azer/Warhammer": {
+  "data": "1d8+3 1d6",
+  "text": "1d8+3 1d10+3 1d6"
+ },
+ "balor/Fire Aura": {
+  "data": "3d6",
+  "text": "3d6 3d6"
+ },
+ "brass-dragon-wyrmling/Breath Weapons": {
+  "data": "",
+  "text": "4d6"
+ },
+ "bronze-dragon-wyrmling/Breath Weapons": {
+  "data": "",
+  "text": "3d10"
+ },
+ "bugbear/Javelin": {
+  "data": "2d6+2",
+  "text": "2d6+2 1d6+2"
+ },
+ "bugbear/Surprise Attack": {
+  "data": "",
+  "text": "2d6"
+ },
+ "bulette/Deadly Leap": {
+  "data": "",
+  "text": "3d6+4 3d6+4"
+ },
+ "chain-devil/Chain": {
+  "data": "2d6+4",
+  "text": "2d6+4 2d6"
+ },
+ "copper-dragon-wyrmling/Breath Weapons": {
+  "data": "",
+  "text": "4d8"
+ },
+ "djinni/Scimitar": {
+  "data": "2d6+5 1d6 1d6",
+  "text": "2d6+5 1d6"
+ },
+ "doppelganger/Surprise Attack": {
+  "data": "",
+  "text": "3d6"
+ },
+ "dryad/Club": {
+  "data": "1d4",
+  "text": "1d4 1d8+4"
+ },
+ "duergar/War Pick": {
+  "data": "1d8+2",
+  "text": "1d8+2 2d8+2"
+ },
+ "duergar/Javelin": {
+  "data": "1d6+2",
+  "text": "1d6+2 2d6+2"
+ },
+ "elk/Charge": {
+  "data": "",
+  "text": "2d6"
+ },
+ "erinyes/Hellish Weapons": {
+  "data": "",
+  "text": "3d8"
+ },
+ "fire-elemental/Touch": {
+  "data": "2d6+3",
+  "text": "2d6+3 1d10"
+ },
+ "fire-elemental/Fire Form": {
+  "data": "1d10",
+  "text": "1d10 1d10 1d10"
+ },
+ "gelatinous-cube/Engulf": {
+  "data": "3d6",
+  "text": "3d6 6d6"
+ },
+ "gelatinous-cube/Ooze Cube": {
+  "data": "",
+  "text": "3d6"
+ },
+ "ghost/Incorporeal Movement": {
+  "data": "",
+  "text": "1d10"
+ },
+ "giant-boar/Charge": {
+  "data": "",
+  "text": "2d6"
+ },
+ "giant-centipede/Bite": {
+  "data": "1d4+2",
+  "text": "1d4+2 3d6"
+ },
+ "giant-elk/Charge": {
+  "data": "",
+  "text": "2d6"
+ },
+ "giant-frog/Swallow": {
+  "data": "",
+  "text": "2d4"
+ },
+ "giant-goat/Charge": {
+  "data": "",
+  "text": "2d4"
+ },
+ "giant-poisonous-snake/Bite": {
+  "data": "1d4+4",
+  "text": "1d4+4 3d6"
+ },
+ "giant-scorpion/Sting": {
+  "data": "1d10+2",
+  "text": "1d10+2 4d10"
+ },
+ "giant-sea-horse/Charge": {
+  "data": "",
+  "text": "2d6"
+ },
+ "giant-spider/Bite": {
+  "data": "1d8+3",
+  "text": "1d8+3 2d8"
+ },
+ "giant-toad/Swallow": {
+  "data": "",
+  "text": "3d6"
+ },
+ "giant-wasp/Sting": {
+  "data": "1d6+2",
+  "text": "1d6+2 3d6"
+ },
+ "giant-wolf-spider/Bite": {
+  "data": "1d6+1",
+  "text": "1d6+1 2d6"
+ },
+ "goat/Charge": {
+  "data": "",
+  "text": "1d4"
+ },
+ "gold-dragon-wyrmling/Breath Weapons": {
+  "data": "",
+  "text": "4d10"
+ },
+ "guardian-naga/Bite": {
+  "data": "1d8+4",
+  "text": "1d8+4 10d8"
+ },
+ "guardian-naga/Spit Poison": {
+  "data": "",
+  "text": "10d8"
+ },
+ "hobgoblin/Martial Advantage": {
+  "data": "",
+  "text": "2d6"
+ },
+ "ice-devil/Wall of Ice": {
+  "data": "",
+  "text": "10d6 5d6"
+ },
+ "imp/Sting (Bite in Beast Form)": {
+  "data": "1d4+3",
+  "text": "1d4+3 3d6"
+ },
+ "kraken/Bite": {
+  "data": "3d8+10",
+  "text": "3d8+10 12d6"
+ },
+ "kraken/Fling": {
+  "data": "",
+  "text": "1d6"
+ },
+ "magmin/Touch": {
+  "data": "2d6",
+  "text": "2d6 1d6"
+ },
+ "minotaur/Charge": {
+  "data": "",
+  "text": "2d8"
+ },
+ "minotaur-skeleton/Charge": {
+  "data": "",
+  "text": "2d8"
+ },
+ "oni/Glaive": {
+  "data": "2d10+4",
+  "text": "2d10+4 1d10+4"
+ },
+ "otyugh/Tentacle Slam": {
+  "data": "",
+  "text": "2d6+3"
+ },
+ "phase-spider/Bite": {
+  "data": "1d10+2",
+  "text": "1d10+2 4d8"
+ },
+ "pit-fiend/Bite": {
+  "data": "4d6+8",
+  "text": "4d6+8 6d6"
+ },
+ "pit-fiend/Mace": {
+  "data": "2d6+8",
+  "text": "2d6+8 6d6"
+ },
+ "poisonous-snake/Bite": {
+  "data": "1",
+  "text": "1 2d4"
+ },
+ "priest/Divine Eminence": {
+  "data": "",
+  "text": "3d6"
+ },
+ "purple-worm/Bite": {
+  "data": "3d8+9",
+  "text": "3d8+9 6d6"
+ },
+ "purple-worm/Tail Stinger": {
+  "data": "3d6+9",
+  "text": "3d6+9 12d6"
+ },
+ "quasit/Claw (Bite in Beast Form)": {
+  "data": "1d4+3",
+  "text": "1d4+3 2d4"
+ },
+ "remorhaz/Swallow": {
+  "data": "",
+  "text": "6d6"
+ },
+ "rhinoceros/Charge": {
+  "data": "",
+  "text": "2d8"
+ },
+ "rug-of-smothering/Smother": {
+  "data": "",
+  "text": "2d6+3"
+ },
+ "salamander/Heated Weapons": {
+  "data": "",
+  "text": "1d6"
+ },
+ "scorpion/Sting": {
+  "data": "1",
+  "text": "1 1d8"
+ },
+ "shambling-mound/Engulf": {
+  "data": "",
+  "text": "2d8+4"
+ },
+ "silver-dragon-wyrmling/Breath Weapons": {
+  "data": "",
+  "text": "4d8"
+ },
+ "specter/Incorporeal Movement": {
+  "data": "",
+  "text": "1d10"
+ },
+ "spider/Bite": {
+  "data": "1",
+  "text": "1 1d4"
+ },
+ "spirit-naga/Bite": {
+  "data": "1d6+4",
+  "text": "1d6+4 7d8"
+ },
+ "spy/Sneak Attack (1/Turn)": {
+  "data": "",
+  "text": "2d6"
+ },
+ "swarm-of-bats/Bites": {
+  "data": "2d4",
+  "text": "2d4 1d4"
+ },
+ "swarm-of-beetles/Bites": {
+  "data": "4d4",
+  "text": "4d4 2d4"
+ },
+ "swarm-of-centipedes/Bites": {
+  "data": "4d4",
+  "text": "4d4 2d4"
+ },
+ "swarm-of-insects/Bites": {
+  "data": "4d4",
+  "text": "4d4 2d4"
+ },
+ "swarm-of-poisonous-snakes/Bites": {
+  "data": "2d6",
+  "text": "2d6 1d6 4d6"
+ },
+ "swarm-of-quippers/Bites": {
+  "data": "4d6",
+  "text": "4d6 2d6"
+ },
+ "swarm-of-rats/Bites": {
+  "data": "2d6",
+  "text": "2d6 1d6"
+ },
+ "swarm-of-ravens/Beaks": {
+  "data": "2d6",
+  "text": "2d6 1d6"
+ },
+ "swarm-of-spiders/Bites": {
+  "data": "4d4",
+  "text": "4d4 2d4"
+ },
+ "swarm-of-wasps/Bites": {
+  "data": "4d4",
+  "text": "4d4 2d4"
+ },
+ "tarrasque/Swallow": {
+  "data": "",
+  "text": "16d6"
+ },
+ "unicorn/Charge": {
+  "data": "",
+  "text": "2d8"
+ },
+ "vrock/Spores": {
+  "data": "",
+  "text": "1d10"
+ },
+ "water-elemental/Whelm": {
+  "data": "2d8+4",
+  "text": "2d8+4 2d8+4"
+ },
+ "wereboar-boar/Charge (Boar or Hybrid Form Only)": {
+  "data": "",
+  "text": "2d6"
+ },
+ "wereboar-hybrid/Charge (Boar or Hybrid Form Only)": {
+  "data": "",
+  "text": "2d6"
+ },
+ "will-o-wisp/Incorporeal Movement": {
+  "data": "",
+  "text": "1d10"
+ },
+ "wraith/Incorporeal Movement": {
+  "data": "",
+  "text": "1d10"
+ },
+ "wyvern/Stinger": {
+  "data": "2d6+4",
+  "text": "2d6+4 7d6"
+ },
+ "young-brass-dragon/Breath Weapons": {
+  "data": "",
+  "text": "12d6"
+ },
+ "young-bronze-dragon/Breath Weapons": {
+  "data": "",
+  "text": "10d10"
+ },
+ "young-copper-dragon/Breath Weapons": {
+  "data": "",
+  "text": "9d8"
+ },
+ "young-gold-dragon/Breath Weapons": {
+  "data": "",
+  "text": "10d10"
+ },
+ "young-silver-dragon/Breath Weapons": {
+  "data": "",
+  "text": "12d8"
+ }
+}

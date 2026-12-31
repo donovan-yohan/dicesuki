@@ -1,6 +1,6 @@
 import type { SavedRoll } from '../../types/savedRolls'
 import type { Creature, Intent, Recipe } from './types'
-import { catalog, systemLabels } from './catalog'
+import { findCreature } from './catalog'
 import { createClientId } from '../clientId'
 import { fiveED20 } from './rules/fiveE'
 import { pfStrikeBonus } from './rules/pf2e'
@@ -19,16 +19,17 @@ export function parseRecipe(value: string): Recipe {
 }
 
 export function recipeLabel(recipe: Recipe): string {
-  const bonus = recipe.bonus === 0 ? '' : ` ${recipe.bonus > 0 ? '+' : '−'}${Math.abs(recipe.bonus)}`
+  const bonus = recipe.bonus === 0 ? '' : `${recipe.bonus > 0 ? '+' : '−'}${Math.abs(recipe.bonus)}`
   return recipe.count === 0 ? String(recipe.bonus) : `${recipe.count}d${recipe.sides}${bonus}`
 }
 
 /** IDs resolve against the reviewed catalog; callers cannot supply executable formulas. */
 export function compileIntent(creature: Creature, intent: Intent): SavedRoll {
-  if (!catalog.includes(creature)) throw new Error('Unreviewed creature revision')
+  if (findCreature(creature.key) !== creature) throw new Error('Unreviewed creature revision')
   const keys = intent.role === 'own-save' ? ['role', 'saveId', 'mode', 'ordinal']
     : intent.role === 'attack' ? ['role', 'actionId', 'mode', 'ordinal']
-      : intent.role === 'damage' ? ['role', 'actionId', 'componentId', 'mode', 'ordinal'] : []
+      : intent.role === 'damage' ? ['role', 'actionId', 'componentId', 'mode', 'ordinal']
+        : intent.role === 'recharge' ? ['role', 'actionId'] : []
   if (!keys.length || Object.keys(intent).some(k => !keys.includes(k))) throw new Error('Unsupported roll intent')
   if (creature.system === '5e' && intent.ordinal !== undefined) throw new Error('PF2e option on 5e action')
   if (creature.system === 'pf2e' && intent.mode !== undefined) throw new Error('5e option on PF2e action')
@@ -41,11 +42,15 @@ export function compileIntent(creature: Creature, intent: Intent): SavedRoll {
     const save = creature.saves.find(s => s.id === intent.saveId)
     if (!save) throw new Error('Unknown own saving throw')
     recipe.bonus = save.bonus
-    label = `${save.name} save`
+    label = save.id === 'initiative' ? save.name : `${save.name} save`
   } else {
     const action = creature.actions.find(a => a.id === intent.actionId)
     if (!action) throw new Error('Unknown action')
-    if (intent.role === 'attack') {
+    if (intent.role === 'recharge') {
+      if (!action.usage?.startsWith('Recharge ')) throw new Error('This action does not recharge')
+      recipe = { count: 1, sides: 6, bonus: 0 }
+      label = `${action.name} recharge`
+    } else if (intent.role === 'attack') {
       if (action.attackBonus === undefined) throw new Error('This action has no supported attack roll')
       recipe.bonus = creature.system === 'pf2e' ? pfStrikeBonus(action.attackBonus, action.traits, intent.ordinal) : action.attackBonus
       label = `${action.name} attack`
@@ -54,10 +59,11 @@ export function compileIntent(creature: Creature, intent: Intent): SavedRoll {
       if (!component || component.recipe.count === 0) throw new Error('This component has no physical dice')
       recipe = component.recipe
       damageType = component.type
-      label = `${action.name} ${component.timing} ${component.type}${component.choice ? ` (${component.choice})` : ''}`
+      const kind = ['persistent', 'splash'].includes(component.timing) ? `${component.timing} ${component.type}` : component.type
+      label = `${action.name} ${kind}${component.type === 'healing' ? '' : ' damage'}`
     }
   }
-  return compileRecipe(creature, recipe, label, damageType, intent.role !== 'damage' && creature.system === '5e' ? intent.mode ?? 'normal' : undefined)
+  return compileRecipe(creature, recipe, label, damageType, intent.role !== 'damage' && intent.role !== 'recharge' && creature.system === '5e' ? intent.mode ?? 'normal' : undefined)
 }
 
 /** Shared physical recipe emission for base actions and reviewed features. */
@@ -66,7 +72,7 @@ export function compileRecipe(creature: Creature, recipe: Recipe, label: string,
   const d20 = mode === undefined ? {} : fiveED20(mode)
   return {
     id: createClientId('monster-roll'), createdAt: Date.now(),
-    name: `${creature.name} · ${systemLabels[creature.system]} · ${label}`,
+    name: `${creature.name} · ${label}`,
     description: `${creature.source.url} · ${creature.source.revision}`, damageType,
     flatBonus: recipe.bonus,
     dice: [{ id: createClientId('monster-dice'), type: `d${recipe.sides}`, quantity: recipe.count, perDieBonus: 0, ...d20 }],

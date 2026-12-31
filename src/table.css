@@ -589,6 +589,53 @@ select.ds-field { padding-right: .375rem; text-overflow: ellipsis; }
 .library-search { display: flex; gap: 10px; padding-inline: 14px; align-items: center; }
 .library-search input { flex: 1; min-width: 0; height: 48px; background: transparent; font-weight: 700; }
 .library-search input::placeholder { color: var(--color-text-secondary); }
+
+/* Monster list and stat block */
+.monster-filters { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.monster-filters .ds-field { padding-inline: 6px 2px; font-size: .9375rem; }
+.monster-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 19rem), 1fr)); gap: 8px; }
+.monster-row { display: flex; align-items: center; padding-right: 4px; content-visibility: auto; contain-intrinsic-size: auto 62px; }
+.monster-row > :first-child { flex: 1; min-width: 0; min-height: 60px; display: flex; align-items: center; gap: 8px; padding: 8px 4px 8px 14px; text-align: left; border-radius: inherit; }
+.monster-row > :first-child > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.monster-row > :first-child > svg { color: var(--color-text-muted); flex: none; }
+.monster-row strong { display: block; font-size: 1.0625rem; font-weight: 800; }
+.monster-row small { display: block; font-size: .875rem; color: var(--color-text-secondary); }
+.monster-row [aria-pressed='true'], .monster-summary [aria-pressed='true'] svg { color: var(--color-accent); }
+.monster-notice { position: sticky; bottom: 0; z-index: 10; width: fit-content; margin-inline: auto; box-shadow: var(--shadow-md); }
+.monster-page { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); overflow-wrap: anywhere; }
+.monster-page h3 { font: 600 1.25rem/1.2 var(--font-family-display); margin-bottom: 8px; }
+.monster-summary { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--color-text-secondary); }
+.monster-stats { display: grid; grid-template-columns: 2fr 4fr 4fr 4fr; gap: 8px 10px; }
+.monster-stats dt, .monster-facts dt { font-size: .875rem; color: var(--color-text-secondary); }
+.monster-stats dd { font-size: 1.25rem; font-weight: 900; line-height: 1.2; }
+.monster-stats small { display: block; font-size: .8125rem; font-weight: 600; color: var(--color-text-secondary); }
+.monster-mode { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; position: sticky; top: -4px; z-index: 5; padding-block: 4px; background: var(--color-surface); }
+.monster-mode .ds-button { font-size: .875rem; padding-inline: 4px; color: var(--color-text-secondary); }
+.monster-mode [aria-checked='true'] { background: var(--color-text-primary); color: var(--color-background); }
+.monster-saves { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 5px; }
+.monster-saves .monster-key { flex-direction: column-reverse; padding-inline: 0; }
+.monster-entries { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr)); align-items: start; }
+.monster-entry { padding: 12px 14px; display: grid; gap: 8px; }
+.monster-entry header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 8px; }
+.monster-entry h4 { font-size: 1.0625rem; font-weight: 900; }
+.monster-entry p { font-size: .9375rem; line-height: 1.45; color: var(--color-text-secondary); white-space: pre-line; }
+.monster-entry .monster-target { color: var(--color-text-primary); font-weight: 700; }
+.monster-entry summary { min-height: 32px; width: fit-content; display: list-item; align-content: center; cursor: pointer; font-size: .875rem; font-weight: 700; color: var(--color-text-secondary); }
+.monster-keys { display: flex; flex-wrap: wrap; gap: 8px; }
+.monster-key, .monster-entry .monster-flat { display: inline-flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; min-height: 56px; padding: 6px 14px; }
+.monster-key strong, .monster-flat strong { font-size: 1.125rem; font-weight: 900; line-height: 1.15; }
+.monster-key span, .monster-flat span { font-size: .8125rem; font-weight: 700; line-height: 1.2; }
+.monster-key:not(.ds-primary) span { color: var(--color-text-secondary); }
+.monster-facts { display: grid; gap: 8px; font-size: .9375rem; }
+@media (max-width: 359px) {
+  .monster-saves { grid-auto-flow: row; grid-template-columns: repeat(4, 1fr); }
+  .monster-stats { grid-template-columns: 1fr 1fr; }
+  .monster-mode { grid-template-columns: 4fr 5fr 6fr; }
+  .monster-mode .ds-button { font-size: .8125rem; padding-inline: 0; }
+  .monster-filters .ds-field { font-size: .8125rem; }
+}
+.monster-legal { font-size: .8125rem; color: var(--color-text-secondary); }
+.monster-legal a { text-decoration: underline; text-underline-offset: 2px; }
 .saved-recipe { display: flex; flex-direction: column; gap: 10px; padding: 14px; overflow-wrap: anywhere; min-width: 0; position: relative; }
 .saved-recipe h3 { font: 600 1.375rem/1.15 var(--font-family-display); }
 .saved-recipe .ds-button { min-height: 44px; padding: 6px 10px; }

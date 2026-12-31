@@ -1,4 +1,5 @@
-import { executeAdmittedRoll, executeMonsterIntent } from './monsterManual/execution'
+import { executeAdmittedRoll } from './monsterManual/execution'
+import { compileIntent } from './monsterManual/rollIntent'
 import { catalog } from './monsterManual/catalog'
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -570,7 +571,7 @@ describe('executePhysicalSavedRoll', () => {
     const bite=dragon.actions.find(a=>a.name==='Bite')!
     const damage=bite.damage.find(d=>d.recipe.sides===10)!
     const room=createFakeRoom([0,6,0,6])
-    await executeMonsterIntent(dragon,{role:'damage',actionId:bite.id,componentId:damage.id},room.backend,()=>{})
+    await executeAdmittedRoll(compileIntent(dragon,{role:'damage',actionId:bite.id,componentId:damage.id}),room.backend,()=>{},{d10ZeroIsTen:true})
     await room.quiesce()
     expect(activeTotal()).toBe(22)
     expect(useDiceStore.getState().rollHistory).toHaveLength(1)

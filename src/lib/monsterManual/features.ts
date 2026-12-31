@@ -1,11 +1,7 @@
-import type { Creature, Recipe } from './types'
+import type { Creature } from './types'
 import type { SavedRoll } from '../../types/savedRolls'
-import templates from '../../generated/monsterFeatures.json'
-import { catalog } from './catalog'
-import { compileRecipe } from './rollIntent'
-import { pfStrikeBonus } from './rules/pf2e'
 import { createClientId } from '../clientId'
-import { array, buildCreatureKit, exact, integer, record, text, url, validateKit, validateKitRoll, type CreatureKit } from '../rollLibrary'
+import { array, exact, integer, record, text, url, validateKit, validateKitRoll, type CreatureKit } from '../rollLibrary'
 
 export type FeatureKind = 'spell' | 'ability' | 'recharge'
 export type FeatureRollKind = 'spell-attack' | 'damage' | 'healing' | 'check' | 'recharge'
@@ -29,17 +25,6 @@ export interface FeatureDefinition {
 }
 export interface CreatureKitV2 extends Omit<CreatureKit, 'version'> { version: 2; features: FeatureDefinition[] }
 export type StoredKit = CreatureKit | CreatureKitV2
-interface Template extends Omit<FeatureDefinition, 'rolls'> { rolls: (Omit<FeatureRoll,'variants'> & {variants: {id:string;label:string;selection:Selection;recipe:Recipe}[]})[] }
-const featureTemplates = templates as unknown as Record<string, Template[]>
-export function getCreatureFeatures(creature: Creature): readonly FeatureDefinition[] {
-  if (!catalog.includes(creature)) throw new Error('Unreviewed creature revision')
-  return structuredClone(featureTemplates[creature.key] ?? []).map(feature => ({...feature, rolls: feature.rolls.map(roll => ({...roll,variants:roll.variants.map(variant=>{
-    const recipe={...variant.recipe}
-    if(roll.kind==='spell-attack' && creature.system==='pf2e')recipe.bonus=pfStrikeBonus(recipe.bonus,[],Number(variant.selection.ordinal))
-    const mode=creature.system==='5e'&&(roll.kind==='spell-attack'||roll.kind==='check')?variant.selection.mode:undefined
-    return {id:variant.id,label:variant.label,selection:{...variant.selection},roll:compileRecipe(creature,recipe,`${feature.name} · ${roll.label}`,roll.damageType??variant.selection.damageType,mode)}
-  })}))}))
-}
 export function resolveFeatureVariant(roll: FeatureRoll, selection: Selection): FeatureVariant {
   const supplied=record(selection)
   if(Object.keys(supplied).length!==roll.selectors.length || Object.keys(supplied).some(key=>!roll.selectors.some(s=>s.id===key)))throw new Error('Invalid feature selection keys')
@@ -50,15 +35,6 @@ export function resolveFeatureVariant(roll: FeatureRoll, selection: Selection): 
 }
 export function freshFeatureRoll(roll: SavedRoll): SavedRoll {
   return {...validateKitRoll(roll),id:createClientId('feature-roll'),createdAt:Date.now(),dice:roll.dice.map(d=>({...d,id:createClientId('feature-dice')}))}
-}
-export function compileFeatureIntent(creature: Creature, featureId: string, rollId: string, selection: Selection): SavedRoll {
-  const feature=getCreatureFeatures(creature).find(f=>f.id===featureId)
-  const roll=feature?.rolls.find(r=>r.id===rollId)
-  if(!roll)throw new Error('Unknown creature feature roll')
-  return freshFeatureRoll(resolveFeatureVariant(roll,selection).roll)
-}
-export function buildCreatureKitV2(creature: Creature): CreatureKitV2 {
-  return validateStoredKit({...buildCreatureKit(creature),version:2,features:getCreatureFeatures(creature)}) as CreatureKitV2
 }
 const unique = <T extends {id:string}>(values:T[]):T[] => {if(new Set(values.map(v=>v.id)).size!==values.length)throw new Error('Duplicate feature identifier');return values}
 function sourceProof(value:unknown,system:Creature['system'],provider:Creature['provider']):SourceProof {
@@ -117,5 +93,3 @@ export function validateStoredKit(value: unknown): StoredKit {
   }))
   return {...base,version:2,features}
 }
-/** Exact serialized snapshot for synchronous stale-update comparison; bounded by library envelope. */
-export function kitFingerprint(kit: StoredKit): string { return JSON.stringify(kit) }

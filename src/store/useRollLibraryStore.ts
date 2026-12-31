@@ -2,7 +2,7 @@ import { create } from 'zustand'
 import { useAuthStore } from './useAuthStore'
 import { createClientId } from '../lib/clientId'
 import { LIBRARY_LIMITS, text } from '../lib/rollLibrary'
-import { kitFingerprint, validateStoredKit, type StoredKit } from '../lib/monsterManual/features'
+import { validateStoredKit, type StoredKit } from '../lib/monsterManual/features'
 
 interface Group { id: string; name: string; collapsed: boolean }
 interface Instance { id: string; displayName: string; collapsed: boolean; createdAt: number; kit: StoredKit }
@@ -60,7 +60,6 @@ interface Store {
   moveRoll: (token: string, roll: string, group: string | null) => void
   collapseUngrouped: (token: string, collapsed: boolean) => void
   addCreature: (token: string, kit: StoredKit) => string
-  updateInstanceKit: (token: string, instanceId: string, expectedKitFingerprint: string, nextKit: StoredKit) => void
   editInstance: (token: string, id: string, delta: Partial<Pick<Instance,'displayName'|'collapsed'>>) => void
   removeInstance: (token: string, id: string) => void
   resetCurrentScope: (token: string) => void
@@ -96,14 +95,6 @@ export const useRollLibraryStore=create<Store>((set,get)=> {
         return {...d,instances:[...d.instances,{id:instanceId,displayName,collapsed:false,createdAt:Date.now(),kit}]}
       });return instanceId
     },
-    updateInstanceKit:(token,instanceId,expected,nextKit)=>commit(token,d=>{
-      const index=d.instances.findIndex(i=>i.id===instanceId)
-      if(index<0)throw new Error('Creature no longer saved')
-      if(typeof expected!=='string'||expected.length>LIBRARY_LIMITS.bytes||kitFingerprint(d.instances[index].kit)!==expected)throw new Error('Creature kit changed. Try again.')
-      const kit=validateStoredKit(nextKit)
-      if(kit.provenance.key!==d.instances[index].kit.provenance.key)throw new Error('Creature update source mismatch')
-      return {...d,instances:d.instances.map((i,n)=>n===index?{...i,kit}:i)}
-    }),
     editInstance:(token,id,delta)=>commit(token,d=>({...d,instances:d.instances.map(i=>i.id===id?{...i,...(delta.displayName===undefined?{}:{displayName:name(delta.displayName)}),...(delta.collapsed===undefined?{}:{collapsed:bool(delta.collapsed)})}:i)})),
     removeInstance:(token,id)=>commit(token,d=>({...d,instances:d.instances.filter(i=>i.id!==id)})),
     resetCurrentScope:token=>{commit(token,empty,true);set({token:`${++epoch}:${get().scope}`})},
