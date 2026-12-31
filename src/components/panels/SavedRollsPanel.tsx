@@ -113,35 +113,38 @@ function LibraryView({isOpen,onClose,tableDice=[],result,tab,setTab,view,setView
       else if (id === 'group-ungrouped') document.getElementById('new-roll')?.focus()
     })
   }
+  function clearNotice() { setError(null);setMessage('');setRemoved([]) }
   function switchTab(next: Tab) {
-    setTab(next);setForm(null);setError(null);setMessage('')
+    setTab(next);setForm(null);clearNotice()
   }
   function openView(next: MonsterView) {
     if (next.screen === 'monster') {
       session.scroll[`monster:${rowOf(next)}`] = 0
       setMonsterSession(previous => ({ ...previous, mode: 'normal', ordinal: '1' }))
     }
-    setView(next);setForm(null);setError(null);setMessage('')
+    setView(next);setForm(null);clearNotice()
     scheduleFocus(() => root.current?.closest('[role="dialog"]')?.querySelector<HTMLElement>('[aria-label="Back"]')?.focus({ preventScroll: true }))
   }
   function goBack() {
     const row = view.screen === 'monster' ? `monster-${rowOf(view)}` : 'open-manual'
-    setView({ screen: view.screen === 'monster' ? view.from : 'home' });setForm(null);setError(null);setMessage('')
+    setView({ screen: view.screen === 'monster' ? view.from : 'home' });setForm(null);clearNotice()
     scheduleFocus(() => (document.getElementById(row) ?? document.getElementById('open-manual'))?.focus({ preventScroll: true }))
   }
   function saveMonster(kit: StoredKit, page?: { name: string }) {
     attempt(() => {
       const instanceId = lib.addCreature(token!, kit, page?.name)
       setRemoved([])
-      setMessage(`${page?.name ?? kit.name} saved to Monster rolls.`)
+      // A name already in use gets a number, so say the one it was given.
+      const name = useRollLibraryStore.getState().data.instances.find(monster => monster.id === instanceId)!.displayName
+      setMessage(`${name} saved to Monster rolls.`)
       // From here on the page is about the copy just saved, so it can be renamed.
-      if (page && view.screen === 'monster') setView({ ...view, instanceId })
+      if (page && view.screen === 'monster') setView({ ...view, name, instanceId })
     })
   }
   function removeMonsters(monsters: readonly SavedMonster[]) {
     if (monsters.length > 1 && !confirm(`Remove all ${monsters.length} saved copies of ${monsters[0].kit.name}?`)) return
     attempt(() => {
-      monsters.forEach(monster => lib.removeInstance(token!, monster.id))
+      lib.removeInstances(token!, monsters.map(monster => monster.id))
       setRemoved(monsters)
       setMessage(`${monsters.length > 1 ? `${monsters.length} copies` : monsters[0].displayName} removed.`)
       // Keep the name on the page in case it is saved again.
@@ -159,7 +162,7 @@ function LibraryView({isOpen,onClose,tableDice=[],result,tab,setTab,view,setView
   function closeForm(){setForm(null);scheduleFocus(()=>backFocus.current?.focus())}
   async function execute(roll:SavedRoll,personalId?:string,scoring?:SavedRollScoring) {
     if(executeLatch.current||!ready||!token||useRollLibraryStore.getState().token!==token)return
-    executeLatch.current=true;setStarting(true);setError(null)
+    executeLatch.current=true;setStarting(true);clearNotice()
     try {
       const problem = diceIssue(roll.dice, useInventoryStore.getState().dice)
       if (problem) throw new Error(problem)

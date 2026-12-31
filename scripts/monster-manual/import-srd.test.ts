@@ -46,11 +46,23 @@ describe('reading dice from a stat block', () => {
     const swallow = 'The target is swallowed, and it takes 21 (6d6) acid damage at the start of each of the behir\'s turns.\nIf the behir takes 30 damage or more on a single turn, the behir must succeed on a DC 14 Constitution saving throw at the end of that turn or regurgitate the creature.'
     expect(read(swallow)).toEqual(['6d6 acid (each turn)'])
     expect(readTarget(swallow)).toBe('')
+    expect(readTarget('The giant can, with a successful DC 10 Dexterity saving throw, catch the missile.')).toBe('')
+    expect(readTarget('If the target is thrown at another creature, that creature must succeed on a DC 18 Dexterity saving throw or take the same damage.')).toBe('')
   })
 
   it('shows the save that decides the damage when there are several', () => {
     expect(readTarget('First Roar. Each creature that fails a DC 18 Wisdom saving throw is frightened. Third Roar. Each creature makes a DC 18 Constitution saving throw. On a failed save, a creature takes 44 (8d10) thunder damage. On a successful save, the creature takes half as much damage.'))
       .toBe('Constitution save DC 18 · half on success')
+  })
+
+  it('lists both saves when each decides some damage', () => {
+    const wall = 'The creature then makes a DC 17 Dexterity saving throw, taking 35 (10d6) cold damage on a failed save. Later, the creature must make a DC 17 Constitution saving throw, taking 17 (5d6) cold damage on a failed save.'
+    expect(readTarget(wall)).toBe('Dexterity save DC 17 · Constitution save DC 17')
+  })
+
+  it('separates a repeated daily save from the first one', () => {
+    expect(read('Hit: 5 (1d6 + 2) piercing damage. It must succeed on a DC 12 Constitution saving throw or become poisoned. Every 24 hours that elapse, the creature must repeat the saving throw, reducing its hit point maximum by 5 (1d10) on a failure.'))
+      .toEqual(['1d6+2 piercing', '1d10 hit point maximum loss (failed daily save)'])
   })
 
   it('offers lost hit points, and leaves out damage the attack already includes', () => {

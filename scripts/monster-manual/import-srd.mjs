@@ -32,10 +32,11 @@ function recipe(dice) {
 }
 const show = r => r.count ? `${r.count}d${r.sides}${r.bonus > 0 ? '+' : ''}${r.bonus || ''}` : String(r.bonus)
 
-/** Saves a target makes. Leaves out the monster's own save against letting go of a swallowed creature. */
+/** Saves a target makes. Leaves out the monster's own saves, and those of a bystander the target is thrown at. */
 function readSaves(text) {
   return [...text.matchAll(SAVE)]
     .filter(m => !/^[^.]*\bor regurgitate\b/.test(text.slice(m.index)))
+    .filter(m => !/(?:\bcan, with a successful|thrown at another creature, that creature must succeed on a) $/.test(text.slice(0, m.index)))
     .map(m => ({ index: m.index, dc: m.groups.dc, ability: m.groups.ability }))
 }
 
@@ -45,6 +46,7 @@ function readTiming(text, start, end, save, first) {
   const lead = text.slice(opening, start)
   const rest = /^.*?(?:;|\.(?=\s+[A-Z]|\s*$)|\n|$)/.exec(text.slice(end))[0]
   if (/at the (?:start|end) of each\b/i.test(rest)) return 'each turn'
+  if (/every 24 hours/i.test(lead) && /saving throw/i.test(lead)) return 'failed daily save'
   if (/saving throw|failed save|on a failure/i.test(lead)) return save && !save.ability.includes(' or ') ? `failed ${save.ability.slice(0, 3)} save` : 'failed save'
   if (/at the (?:start|end) of each\b/i.test(lead)) return 'each turn'
   if (/every 24 hours/i.test(rest)) return 'each day'
@@ -94,11 +96,13 @@ export function readDamage(text) {
 
 /** The save or check a target makes against the entry. */
 export function readTarget(text) {
-  // With several saves, the one that decides the damage matters most.
-  const save = scan(text).find(amount => amount.when?.startsWith('failed'))?.save ?? readSaves(text)[0]
+  // With several saves, the ones that decide damage matter most.
+  const deciding = scan(text).filter(amount => amount.when?.startsWith('failed') && amount.save).map(amount => amount.save)
+  const saves = deciding.length ? deciding : readSaves(text).slice(0, 1)
+  const save = saves.length > 0
   const check = !save && new RegExp(String.raw`DC (\d+) (${ABILITY})(?: \([^)]*\))? check`).exec(text)
   return [
-    save && `${save.ability} save DC ${save.dc}`, save && /half as much|half the (?:\w+ )?damage/.test(text) && 'half on success',
+    ...new Set(saves.map(({ ability, dc }) => `${ability} save DC ${dc}`)), save && /half as much|half the (?:\w+ )?damage/.test(text) && 'half on success',
     check && `${check[2]} check DC ${check[1]}`, /escape DC \d+/.exec(text)?.[0],
   ].filter(Boolean).join(' · ')
 }

@@ -63,7 +63,8 @@ interface Store {
   /** Puts removed monsters back exactly as they were, all or none. */
   restoreInstances: (token: string, instances: readonly Instance[]) => void
   editInstance: (token: string, id: string, delta: Partial<Pick<Instance,'displayName'|'collapsed'>>) => void
-  removeInstance: (token: string, id: string) => void
+  /** Removes all of them in one write, or none. */
+  removeInstances: (token: string, ids: readonly string[]) => void
   resetCurrentScope: (token: string) => void
 }
 let epoch=0
@@ -103,7 +104,7 @@ export const useRollLibraryStore=create<Store>((set,get)=> {
       if(d.instances.length+missing.length>50)throw new Error('You can save up to 50 monsters. Remove one first.')
       return {...d,instances:[...d.instances,...missing]}
     }),
-    removeInstance:(token,id)=>commit(token,d=>({...d,instances:d.instances.filter(i=>i.id!==id)})),
+    removeInstances:(token,ids)=>commit(token,d=>({...d,instances:d.instances.filter(i=>!ids.includes(i.id))})),
     resetCurrentScope:token=>{commit(token,empty,true);set({token:`${++epoch}:${get().scope}`})},
   }
 })

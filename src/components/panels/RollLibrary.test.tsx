@@ -206,6 +206,39 @@ it('puts a failed save where the last message was, and an undo is all or nothing
   expect(screen.queryByText(/saved to Monster rolls/)).toBeNull()
 })
 
+it('keeps an Undo with its own message, and says the name a copy was really given', async () => {
+  const kit = buildCreatureKitV2(monster('goblin'))
+  restore(['Goblin', 'Snik'].map(displayName => ({ id: displayName, displayName, collapsed: false, createdAt: 1, kit })))
+  await openMonsters()
+  fireEvent.click(screen.getByRole('button', { name: 'Remove Snik' }))
+  fireEvent.click(row('Goblin'))
+  vi.mocked(executeAdmittedRoll).mockRejectedValueOnce(new Error('Table is full'))
+  fireEvent.click(screen.getByRole('button', { name: /^Roll Goblin · Scimitar attack/ }))
+  expect(await screen.findByText('Table is full')).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull()
+
+  fireEvent.click(screen.getByRole('button', { name: 'Saved' }))
+  act(() => { useRollLibraryStore.getState().addCreature(useRollLibraryStore.getState().token!, kit) })
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+  expect(screen.getByText('Goblin 2 saved to Monster rolls.')).toBeInTheDocument()
+  expect(screen.getByRole('heading', { name: 'Goblin 2' })).toBeInTheDocument()
+})
+
+it('removes several copies in one write, or none', async () => {
+  const kit = buildCreatureKitV2(monster('goblin'))
+  restore(['a', 'b'].map(id => ({ id, displayName: `Goblin ${id}`, collapsed: false, createdAt: 1, kit })))
+  await openMonsters()
+  search('goblin')
+  vi.mocked(window.confirm).mockReturnValueOnce(true)
+  const storage = vi.spyOn(Storage.prototype, 'setItem')
+  fireEvent.click(screen.getByRole('button', { name: 'Remove Goblin' }))
+  expect(storage).toHaveBeenCalledOnce()
+  storage.mockRestore()
+  expect(saved()).toEqual([])
+  fireEvent.click(screen.getByRole('button', { name: 'Undo' }))
+  expect(saved().map(entry => entry.id)).toEqual(['a', 'b'])
+})
+
 it('names each grip of a two-handed weapon in the roll', async () => {
   await openMonsters()
   search('guard')

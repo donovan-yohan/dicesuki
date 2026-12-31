@@ -35,7 +35,7 @@ describe('transactional device-local library', () => {
   library.getState().editInstance(t, a, { displayName: 'Alpha', collapsed: true })
   useAuthStore.setState({ status: 'loading' }); useAuthStore.setState({ status: 'guest' })
   expect(library.getState().data.instances[0]).toMatchObject({ displayName: 'Alpha', collapsed: true, kit })
-  library.getState().removeInstance(token(), a); expect(library.getState().data.instances.map(i => i.id)).toEqual([b])
+  library.getState().removeInstances(token(), [a]); expect(library.getState().data.instances.map(i => i.id)).toEqual([b])
  })
  it('groups move/remove without changing personal rolls, revisions or tombstones', () => {
   const personal = { id:'p', name:'Personal', createdAt:1, updatedAt:3, flatBonus:0, dice:[] }
@@ -101,7 +101,7 @@ describe('rejected library write barrier',()=>{
   collapse:()=>library.getState().collapseUngrouped(token(),true),
   addCreature:()=>library.getState().addCreature(token(),kit),
   editInstance:()=>library.getState().editInstance(token(),'saved',{displayName:'Changed'}),
-  removeInstance:()=>library.getState().removeInstance(token(),'saved'),
+  removeInstances:()=>library.getState().removeInstances(token(),['saved']),
  }
  const rejected=[
   ['invalid JSON',()=>'{broken'],
