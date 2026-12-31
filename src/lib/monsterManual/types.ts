@@ -5,6 +5,8 @@ export interface DamageComponent {
   id: string
   type: string
   timing: 'immediate' | 'conditional' | 'persistent' | 'splash'
+  /** When conditional damage applies, such as "failed Con save" or "each turn". */
+  when?: string
   recipe: Recipe
   choice?: string
   pointer: string

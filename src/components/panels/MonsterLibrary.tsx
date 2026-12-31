@@ -23,7 +23,7 @@ interface Props {
   onSession: Dispatch<SetStateAction<MonsterSession>>
   disabled: boolean
   status: string
-  onSave: (kit: StoredKit) => void
+  onSave: (kit: StoredKit, page?: { name: string }) => void
   onRemove: (monsters: readonly SavedMonster[]) => void
   onRename: (monster: SavedMonster) => void
   onRoll: (roll: SavedRoll) => void
@@ -79,11 +79,13 @@ export default function MonsterLibrary({ view, onView, monsters, session, onSess
 
   if (view.screen === 'monster') {
     const creature = findCreature(view.key)
-    const saved = monsters.find(monster => monster.id === view.instanceId) ?? (view.instanceId ? undefined : copies(view.key)[0])
+    // Opened from the list, this is the monster itself. Opened from Monster rolls, or once saved here, it is that saved copy.
+    const saved = monsters.find(monster => monster.id === view.instanceId)
+    const mine = view.instanceId ? saved ? [saved] : [] : copies(view.key)
     const name = saved?.displayName ?? view.name
-    if (creature) return <MonsterPage creature={creature} name={name} saved={!!saved} disabled={disabled} status={status}
+    if (creature) return <MonsterPage creature={creature} name={name} saved={mine.length > 0} disabled={disabled} status={status}
       ui={session} onUiChange={change => onSession(previous => ({ ...previous, ...change(previous) }))}
-      onToggleSaved={() => { if (saved && view.instanceId) onRemove([saved]); else toggle(creature) }}
+      onToggleSaved={() => { if (mine.length) onRemove(mine); else onSave(buildCreatureKitV2(creature), { name }) }}
       onRename={saved && (() => onRename(saved))} onRoll={onRoll} />
     // A saved monster the manual no longer lists still rolls from its own copy.
     return <div className="monster-page">{saved ? <div className="monster-entries">{saved.kit.cards.map(card =>

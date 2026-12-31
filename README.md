@@ -136,7 +136,7 @@ The player still decides critical damage, multiattack order, conditions and most
 ### Monster data
 
 - `node scripts/monster-manual/import-srd.mjs` builds `src/generated/monsterManual5e.json` from one pinned file and checks its SHA-256. Dice come from the stat block text, because the source's own dice fields leave out about a hundred, such as spider poison and metallic dragon breath. Each place the two disagree is listed in `scripts/monster-manual/srd-differences.json`. A new disagreement stops the import until someone checks it and reruns with `--review`.
-- `node scripts/monster-manual/import.mjs --online` builds the Pathfinder creatures and the spells, from pinned files.
+- `node scripts/monster-manual/import.mjs --online` builds the Pathfinder creatures and the Priest's and Kobold Cavern Mage's spells. The Priest comes from a live address, so its SHA-256 check fails if the source changes.
 - `src/lib/monsterManual/catalog.ts` is large and loads only with the monster screens. Nothing the app needs at startup may import it.
 
 ### Roll library

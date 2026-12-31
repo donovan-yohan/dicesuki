@@ -59,7 +59,9 @@ interface Store {
   removeGroup: (token: string, id: string) => void
   moveRoll: (token: string, roll: string, group: string | null) => void
   collapseUngrouped: (token: string, collapsed: boolean) => void
-  addCreature: (token: string, kit: StoredKit) => string
+  addCreature: (token: string, kit: StoredKit, displayName?: string) => string
+  /** Puts removed monsters back exactly as they were, all or none. */
+  restoreInstances: (token: string, instances: readonly Instance[]) => void
   editInstance: (token: string, id: string, delta: Partial<Pick<Instance,'displayName'|'collapsed'>>) => void
   removeInstance: (token: string, id: string) => void
   resetCurrentScope: (token: string) => void
@@ -87,15 +89,20 @@ export const useRollLibraryStore=create<Store>((set,get)=> {
     removeGroup:(token,id)=>commit(token,d=>({...d,groups:d.groups.filter(g=>g.id!==id),memberships:Object.fromEntries(Object.entries(d.memberships).filter(([,g])=>g!==id))})),
     moveRoll:(token,roll,group)=>commit(token,d=>{id(roll);if(group!==null&&!d.groups.some(g=>g.id===group))throw new Error('Group no longer exists');const memberships={...d.memberships};delete memberships[roll];if(group)memberships[roll]=group;if(Object.keys(memberships).length>1000)throw new Error('Maximum 1000 memberships');return {...d,memberships,groups:d.groups.map(g=>g.id===group?{...g,collapsed:false}:g),ungroupedCollapsed:group?d.ungroupedCollapsed:false}}),
     collapseUngrouped:(token,collapsed)=>commit(token,d=>({...d,ungroupedCollapsed:bool(collapsed)})),
-    addCreature:(token,value)=>{
+    addCreature:(token,value,wanted)=>{
       const kit=validateStoredKit(value);const instanceId=createClientId('creature')
       commit(token,d=>{
-        if(d.instances.length>=50)throw new Error('Maximum 50 creature kits')
-        let displayName=kit.name;for(let n=2;d.instances.some(i=>i.displayName===displayName);n++)displayName=`${kit.name.slice(0,70)} ${n}`
+        if(d.instances.length>=50)throw new Error('You can save up to 50 monsters. Remove one to save another.')
+        const base=wanted===undefined?kit.name:name(wanted);let displayName=base;for(let n=2;d.instances.some(i=>i.displayName===displayName);n++)displayName=`${base.slice(0,70)} ${n}`
         return {...d,instances:[...d.instances,{id:instanceId,displayName,collapsed:false,createdAt:Date.now(),kit}]}
       });return instanceId
     },
     editInstance:(token,id,delta)=>commit(token,d=>({...d,instances:d.instances.map(i=>i.id===id?{...i,...(delta.displayName===undefined?{}:{displayName:name(delta.displayName)}),...(delta.collapsed===undefined?{}:{collapsed:bool(delta.collapsed)})}:i)})),
+    restoreInstances:(token,instances)=>commit(token,d=>{
+      const missing=instances.filter(instance=>!d.instances.some(i=>i.id===instance.id))
+      if(d.instances.length+missing.length>50)throw new Error('You can save up to 50 monsters. Remove one first.')
+      return {...d,instances:[...d.instances,...missing]}
+    }),
     removeInstance:(token,id)=>commit(token,d=>({...d,instances:d.instances.filter(i=>i.id!==id)})),
     resetCurrentScope:token=>{commit(token,empty,true);set({token:`${++epoch}:${get().scope}`})},
   }

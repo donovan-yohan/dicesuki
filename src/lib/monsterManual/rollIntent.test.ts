@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { catalog } from './catalog'
-import { compileIntent, parseRecipe } from './rollIntent'
+import { compileIntent } from './rollIntent'
 
 const creature = (system: string, name: string) => catalog.find(c => c.system === system && c.name === name)!
 
@@ -60,10 +60,5 @@ describe('source-backed monster intents', () => {
     expect(() => compileIntent(c, { role: 'attack', actionId: c.actions[0].id })).toThrow()
     expect(() => compileIntent(c, { role: 'own-save', saveId: 'dex', ordinal: 2 })).toThrow()
     expect(() => compileIntent(creature('pf2e', 'Guard'), { role: 'own-save', saveId: 'will', mode: 'advantage' })).toThrow()
-  })
-  it('parses bounded whole dice recipes and rejects executable/oversized formulas', () => {
-    expect(parseRecipe('2d10 + 6')).toEqual({ count: 2, sides: 10, bonus: 6 })
-    expect(parseRecipe('1')).toEqual({ count: 0, sides: 6, bonus: 1 })
-    for (const value of ['31d6', '1d100', '1d6;alert(1)', '@Damage[1d6]', '0d6', '1d6+Infinity', '1d6+2d8']) expect(() => parseRecipe(value)).toThrow()
   })
 })

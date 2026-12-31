@@ -42,6 +42,9 @@ export function SavedRollsPanel({ isOpen, onClose, result, tableDice=[] }: Props
   return <OpenLibrary isOpen onClose={onClose} result={result} tableDice={tableDice} tab={tab} setTab={setTab} view={view} setView={setView} session={session} />
 }
 
+/** The list row a monster page was opened from. Saving on the page must not change it. */
+const rowOf = (view: Extract<MonsterView, { screen: 'monster' }>) => view.from === 'home' ? view.instanceId ?? view.key : view.key
+
 function OpenLibrary(props: ViewProps) {
   const [openedFor] = useState(props.session.token)
   return <LibraryView {...props} key={props.session.token ?? 'loading'} result={openedFor === props.session.token ? props.result : undefined} />
@@ -81,7 +84,7 @@ function LibraryView({isOpen,onClose,tableDice=[],result,tab,setTab,view,setView
   const backFocus=useRef<HTMLElement|null>(null)
   // Each screen keeps its own place, so a roll and a return land where the player left.
   const inside=tab==='creatures'&&view.screen!=='home'
-  const place=tab==='personal'?tab:view.screen==='monster'?`monster:${view.instanceId??view.key}`:view.screen
+  const place=tab==='personal'?tab:view.screen==='monster'?`monster:${rowOf(view)}`:view.screen
   const backend=useDiceBackend()
   useMultiplayerStore(s=>s.dice); useMultiplayerStore(s=>s.connectionStatus); useMultiplayerStore(s=>s.localPlayerId)
   useMultiplayerStore(s=>s.pendingLocalRolls); useMultiplayerStore(s=>s.pendingInventoryDieIds);useMultiplayerStore(s=>s.pendingSpawnRollBarriers)
@@ -92,7 +95,7 @@ function LibraryView({isOpen,onClose,tableDice=[],result,tab,setTab,view,setView
   useEffect(()=>{session.query=query;session.tag=tag;session.monsters=monsterSession},[session,query,tag,monsterSession])
   useEffect(()=>{const scroller=root.current?.closest('[data-sheet-content]');if(!scroller || editor)return;const save=()=>{session.scroll[place]=scroller.scrollTop};scroller.scrollTop=session.scroll[place]??0;scroller.addEventListener('scroll',save);return()=>scroller.removeEventListener('scroll',save)},[session,place,editor])
   useEffect(()=>{if(form)(formInput.current??root.current?.querySelector<HTMLSelectElement>('select[aria-label="Destination group"]'))?.focus()},[form])
-  function attempt(action:()=>void){setError(null);try{if(!ready||useRollLibraryStore.getState().token!==token||lib.scope!==currentLibraryScope())throw new Error('Library account changed. Try again.');action()}catch(e){setError(e instanceof Error?e.message:'Could not save library.')}}
+  function attempt(action:()=>void){setError(null);try{if(!ready||useRollLibraryStore.getState().token!==token||lib.scope!==currentLibraryScope())throw new Error('Library account changed. Try again.');action()}catch(e){setMessage('');setError(e instanceof Error?e.message:'Could not save library.')}}
   useEffect(() => {
     openRef.current = true
     const frames = focusFrames.current
@@ -115,22 +118,24 @@ function LibraryView({isOpen,onClose,tableDice=[],result,tab,setTab,view,setView
   }
   function openView(next: MonsterView) {
     if (next.screen === 'monster') {
-      session.scroll[`monster:${next.instanceId ?? next.key}`] = 0
+      session.scroll[`monster:${rowOf(next)}`] = 0
       setMonsterSession(previous => ({ ...previous, mode: 'normal', ordinal: '1' }))
     }
     setView(next);setForm(null);setError(null);setMessage('')
     scheduleFocus(() => root.current?.closest('[role="dialog"]')?.querySelector<HTMLElement>('[aria-label="Back"]')?.focus({ preventScroll: true }))
   }
   function goBack() {
-    const row = view.screen === 'monster' ? `monster-${view.instanceId ?? view.key}` : 'open-manual'
+    const row = view.screen === 'monster' ? `monster-${rowOf(view)}` : 'open-manual'
     setView({ screen: view.screen === 'monster' ? view.from : 'home' });setForm(null);setError(null);setMessage('')
     scheduleFocus(() => (document.getElementById(row) ?? document.getElementById('open-manual'))?.focus({ preventScroll: true }))
   }
-  function saveMonster(kit: StoredKit) {
+  function saveMonster(kit: StoredKit, page?: { name: string }) {
     attempt(() => {
-      lib.addCreature(token!, kit)
+      const instanceId = lib.addCreature(token!, kit, page?.name)
       setRemoved([])
-      setMessage(`${kit.name} saved to Monster rolls.`)
+      setMessage(`${page?.name ?? kit.name} saved to Monster rolls.`)
+      // From here on the page is about the copy just saved, so it can be renamed.
+      if (page && view.screen === 'monster') setView({ ...view, instanceId })
     })
   }
   function removeMonsters(monsters: readonly SavedMonster[]) {
@@ -139,11 +144,13 @@ function LibraryView({isOpen,onClose,tableDice=[],result,tab,setTab,view,setView
       monsters.forEach(monster => lib.removeInstance(token!, monster.id))
       setRemoved(monsters)
       setMessage(`${monsters.length > 1 ? `${monsters.length} copies` : monsters[0].displayName} removed.`)
+      // Keep the name on the page in case it is saved again.
+      if (view.screen === 'monster' && view.instanceId) setView({ ...view, name: monsters[0].displayName })
     })
   }
   function restoreMonsters() {
     attempt(() => {
-      for (const monster of removed) lib.editInstance(token!, lib.addCreature(token!, monster.kit), { displayName: monster.displayName })
+      lib.restoreInstances(token!, removed)
       setRemoved([])
       setMessage('')
     })
@@ -290,7 +297,7 @@ function LibraryView({isOpen,onClose,tableDice=[],result,tab,setTab,view,setView
   }}>
     {!inside&&<div role="tablist" aria-label="Roll library" className="sticky top-0 z-10 grid grid-cols-2 gap-1 bg-theme-surface py-1">{(['personal','creatures'] as const).map((t,index)=><button key={t} id={`library-tab-${t}`} role="tab" aria-selected={tab===t} aria-controls={`library-panel-${t}`} tabIndex={tab===t?0:-1} className={button} onClick={()=>switchTab(t)} onKeyDown={e=>{const keys=['ArrowLeft','ArrowRight','Home','End'];if(keys.includes(e.key)){e.preventDefault();const next=e.key==='Home'?'personal':e.key==='End'?'creatures':index===0?'creatures':'personal';switchTab(next);focus(`library-tab-${next}`)}}}>{t==='personal'?'Your rolls':'Monster rolls'}</button>)}</div>}
     {!ready?<p role="status">Loading library…</p>:<>
-      {(error||lib.notice)&&<p role="alert" className="ds-inset p-3 text-sm">{error||lib.notice}</p>}
+      {(tab==='personal'?error||lib.notice:!error&&lib.notice)&&<p role="alert" className="ds-inset p-3 text-sm">{tab==='personal'&&error||lib.notice}</p>}
       {!lib.canWrite&&<button className={button} onClick={()=>{if(confirm('Reset groups and saved monsters on this device? Your own rolls will not be deleted.'))attempt(()=>lib.resetCurrentScope(token!))}}>Reset this library</button>}
       {message&&tab==='personal'&&<p role="status" className="text-sm">{message}</p>}
       {form&&<form className="ds-panel p-3 space-y-2" onSubmit={e=>{e.preventDefault();saveForm()}}>
@@ -319,8 +326,8 @@ function LibraryView({isOpen,onClose,tableDice=[],result,tab,setTab,view,setView
               onRename={monster => openForm({ kind: 'instance', id: monster.id, name: monster.displayName })}
               onRoll={roll => void execute(roll, undefined, { d10ZeroIsTen: true })} />
           </Suspense>
-          {message && <div role="status" className="ds-notice monster-notice">
-            <span>{message}</span>{removed.length > 0 && <button type="button" className="ds-button ds-compact" onClick={restoreMonsters}>Undo</button>}
+          {(error || message) && <div role={error ? 'alert' : 'status'} className="ds-notice monster-notice">
+            <span>{error ?? message}</span>{removed.length > 0 && <button type="button" className="ds-button ds-compact" onClick={restoreMonsters}>Undo</button>}
           </div>}
         </>}
         {tab==='personal'&&<p role="status" className="text-sm text-theme-text-secondary" data-testid={wavesPending?'saved-roll-waves-pending':undefined}>{status}</p>}

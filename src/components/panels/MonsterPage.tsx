@@ -72,7 +72,7 @@ export function MonsterPage({ creature, name, saved, disabled, status, ui, onUiC
       {rolls && <div className="monster-keys">
         {attack !== undefined && rollKey('attack', { role: 'attack', actionId: action.id, ...attackChoice }, signed(attack), 'to hit', 'ds-primary')}
         {action.damage.map(part => {
-          const timing = part.timing === 'conditional' ? 'if it applies' : part.timing === 'immediate' ? undefined : part.timing
+          const timing = part.timing === 'conditional' ? part.when ?? 'if it applies' : part.timing === 'immediate' ? undefined : part.timing
           const detail = [part.type, part.choice, timing].filter(Boolean).join(', ')
           return part.recipe.count
             ? rollKey(part.id, { role: 'damage', actionId: action.id, componentId: part.id }, recipeLabel(part.recipe), detail)
@@ -100,8 +100,8 @@ export function MonsterPage({ creature, name, saved, disabled, status, ui, onUiC
     </div>
     {stats && <dl className="monster-stats">
       {([['CR', formatCr(stats.cr)], ['AC', stats.ac], ['HP', stats.hp], ['Speed', stats.speed]] as const).map(([label, value]) => {
-        const [main, ...rest] = value.split(/ (?=\()|(?<=\d(?: ft\.)?), /)
-        return <div key={label}><dt>{label}</dt><dd>{main}{!!rest.length && <small>{rest.join(', ').replace(/^\((.*)\)$/, '$1')}</small>}</dd></div>
+        const [, main, more] = /^(\S+(?: ft\.)?),?\s*(.*)$/.exec(value)!
+        return <div key={label}><dt>{label}</dt><dd>{main}{more && <small>{more.replace(/[()]/g, '')}</small>}</dd></div>
       })}
     </dl>}
     <div className="monster-mode" role="radiogroup" aria-label={five ? 'Roll mode' : 'Attack this turn'}>

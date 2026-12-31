@@ -39,7 +39,7 @@ function fromSrd({ index, name, saves, actions, ...stats }: SrdCreature): Creatu
 
 export const catalog: readonly Creature[] = [
   ...(srd.creatures as unknown as SrdCreature[]).map(fromSrd),
-  ...(pathfinder as Creature[]).filter(creature => creature.system === 'pf2e'),
+  ...(pathfinder as Creature[]),
 ].sort((a, b) => a.name.localeCompare(b.name, 'en'))
 
 const byKey = new Map(catalog.map(creature => [creature.key, creature]))

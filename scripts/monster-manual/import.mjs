@@ -126,6 +126,7 @@ for (const row of registry) {
 }
 if (records.length !== 9 || new Set(records.map(c => c.id)).size !== 9) throw new Error('Roster identity failed')
 for (const system of ['5e', 'pf2e']) for (const kind of ['npc', 'monster']) if (records.filter(c => c.system === system && c.kind === kind && c.source.sourceId !== 'JFmFuoOzCwc3hA1H').length !== 2) throw new Error('Roster count failed')
-await writeFile('src/generated/monsterManual.json', JSON.stringify(records, null, 2) + '\n')
+// The 5e entries here only feed the Priest's spells. import-srd.mjs writes the 5e monsters.
+await writeFile('src/generated/monsterManual.json', JSON.stringify(records.filter(c => c.system === 'pf2e'), null, 2) + '\n')
 await writeFile('src/generated/monsterFeatures.json', JSON.stringify(await importFeatures(records, rawActors, readSource, recipe), null, 2) + '\n')
 console.log('Original eight plus approved ninth actor/features import PASS')

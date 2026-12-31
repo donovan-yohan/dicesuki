@@ -154,6 +154,67 @@ it('renames a saved monster and uses that name on its rolls', async () => {
   await waitFor(() => expect(lastRoll()[0].name).toBe('Snik · Scimitar attack'))
 })
 
+it('never removes anything from a button that says Save', async () => {
+  const kit = buildCreatureKitV2(monster('goblin'))
+  restore(['Boss', 'Minion'].map((displayName, index) => ({ id: displayName, displayName, collapsed: false, createdAt: index, kit })))
+  await openMonsters()
+  fireEvent.click(row('Minion'))
+  const star = () => screen.getByRole('button', { name: /^Saved?$/ })
+  fireEvent.click(star())
+  expect(saved().map(entry => entry.displayName)).toEqual(['Boss'])
+  expect(star()).toHaveTextContent('Save')
+  fireEvent.click(star())
+  expect(saved().map(entry => entry.displayName)).toEqual(['Boss', 'Minion'])
+  expect(star()).toHaveTextContent('Saved')
+  expect(screen.getByRole('button', { name: 'Rename Minion' })).toBeInTheDocument()
+
+  fireEvent.click(star())
+  fireEvent.click(screen.getByRole('button', { name: 'Undo' }))
+  expect(saved().map(entry => entry.displayName)).toEqual(['Boss', 'Minion'])
+  expect(star()).toHaveTextContent('Saved')
+  expect(window.confirm).not.toHaveBeenCalled()
+})
+
+it('shows the new name at once when a monster is saved and renamed in the manual', async () => {
+  await openMonsters()
+  search('goblin')
+  fireEvent.click(row('Goblin'))
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Rename Goblin' }))
+  fireEvent.change(screen.getByLabelText('Monster name'), { target: { value: 'Snik' } })
+  fireEvent.submit(screen.getByLabelText('Monster name').closest('form')!)
+  expect(screen.getByRole('heading', { name: 'Snik' })).toBeInTheDocument()
+  expect(saved().map(entry => entry.displayName)).toEqual(['Snik'])
+})
+
+it('puts a failed save where the last message was, and an undo is all or nothing', async () => {
+  const kit = buildCreatureKitV2(monster('goblin'))
+  restore(Array.from({ length: 50 }, (_, index) => ({ id: `g${index}`, displayName: `Goblin ${index}`, collapsed: false, createdAt: 1, kit })))
+  await openMonsters()
+  fireEvent.click(screen.getByRole('button', { name: 'Remove Goblin 7' }))
+  const storage = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('quota') })
+  fireEvent.click(screen.getByRole('button', { name: 'Undo' }))
+  expect(saved()).toHaveLength(49)
+  storage.mockRestore()
+  fireEvent.click(screen.getByRole('button', { name: 'Undo' }))
+  expect(saved().filter(entry => entry.displayName === 'Goblin 7')).toHaveLength(1)
+
+  search('ogre')
+  fireEvent.click(screen.getByRole('button', { name: 'Save Ogre' }))
+  expect(screen.getByRole('alert')).toHaveTextContent('You can save up to 50 monsters. Remove one to save another.')
+  expect(screen.getByRole('alert')).toHaveClass('monster-notice')
+  expect(screen.queryByText(/saved to Monster rolls/)).toBeNull()
+})
+
+it('names each grip of a two-handed weapon in the roll', async () => {
+  await openMonsters()
+  search('guard')
+  fireEvent.change(screen.getByLabelText('Game'), { target: { value: '5e' } })
+  fireEvent.click(row('Guard'))
+  fireEvent.click(screen.getByRole('button', { name: /^Roll Guard · Spear piercing damage, two hands/ }))
+  await waitFor(() => expect(lastRoll()[0]).toMatchObject({ name: 'Guard · Spear piercing damage, two hands', dice: [{ type: 'd8' }] }))
+})
+
 it('asks before the manual removes several saved copies of one monster', async () => {
   const kit = buildCreatureKitV2(monster('goblin'))
   restore(['a', 'b'].map(id => ({ id, displayName: `Goblin ${id}`, collapsed: false, createdAt: 1, kit })))

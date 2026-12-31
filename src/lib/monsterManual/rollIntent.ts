@@ -5,19 +5,6 @@ import { createClientId } from '../clientId'
 import { fiveED20 } from './rules/fiveE'
 import { pfStrikeBonus } from './rules/pf2e'
 
-export function parseRecipe(value: string): Recipe {
-  if (typeof value !== 'string' || value.length > 32) throw new Error('Invalid dice recipe')
-  const match = /^(\d+)d(4|6|8|10|12|20)(?:\s*([+-])\s*(\d+))?$/.exec(value.trim())
-  if (!match) {
-    if (/^\d{1,3}$/.test(value) && Number(value) <= 100) return { count: 0, sides: 6, bonus: Number(value) }
-    throw new Error('Unsupported dice recipe')
-  }
-  const count = Number(match[1])
-  const bonus = Number(match[4] ?? 0) * (match[3] === '-' ? -1 : 1)
-  if (count < 1 || count > 30 || Math.abs(bonus) > 100) throw new Error('Recipe outside physical bounds')
-  return { count, sides: Number(match[2]) as Recipe['sides'], bonus }
-}
-
 export function recipeLabel(recipe: Recipe): string {
   const bonus = recipe.bonus === 0 ? '' : `${recipe.bonus > 0 ? '+' : '−'}${Math.abs(recipe.bonus)}`
   return recipe.count === 0 ? String(recipe.bonus) : `${recipe.count}d${recipe.sides}${bonus}`
@@ -60,7 +47,11 @@ export function compileIntent(creature: Creature, intent: Intent): SavedRoll {
       recipe = component.recipe
       damageType = component.type
       const kind = ['persistent', 'splash'].includes(component.timing) ? `${component.timing} ${component.type}` : component.type
-      label = `${action.name} ${kind}${component.type === 'healing' ? '' : ' damage'}`
+      // The same damage type twice in one action needs telling apart in the result and history.
+      const twin = action.damage.some(other => other !== component && other.type === component.type && other.choice === component.choice)
+      label = [
+        `${action.name} ${kind}${/healing|loss$/.test(component.type) ? '' : ' damage'}`, component.choice, twin && component.when,
+      ].filter(Boolean).join(', ')
     }
   }
   return compileRecipe(creature, recipe, label, damageType, intent.role !== 'damage' && intent.role !== 'recharge' && creature.system === '5e' ? intent.mode ?? 'normal' : undefined)

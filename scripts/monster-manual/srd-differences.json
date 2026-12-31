@@ -55,6 +55,10 @@
   "data": "1d8+3 1d6",
   "text": "1d8+3 1d10+3 1d6"
  },
+ "azer/Heated Weapons": {
+  "data": "1d6",
+  "text": ""
+ },
  "balor/Fire Aura": {
   "data": "3d6",
   "text": "3d6 3d6"
@@ -110,10 +114,6 @@
  "elk/Charge": {
   "data": "",
   "text": "2d6"
- },
- "erinyes/Hellish Weapons": {
-  "data": "",
-  "text": "3d8"
  },
  "fire-elemental/Touch": {
   "data": "2d6+3",
@@ -282,10 +282,6 @@
  "rug-of-smothering/Smother": {
   "data": "",
   "text": "2d6+3"
- },
- "salamander/Heated Weapons": {
-  "data": "",
-  "text": "1d6"
  },
  "scorpion/Sting": {
   "data": "1",

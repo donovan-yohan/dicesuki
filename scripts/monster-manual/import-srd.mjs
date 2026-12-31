@@ -17,7 +17,12 @@ const ABILITIES = { str: 'Strength', dex: 'Dexterity', con: 'Constitution', int:
 const DICE = String.raw`\d+d(?:4|6|8|10|12|20)(?:\s*[+-]\s*\d+)?`
 const TYPES = 'acid|bludgeoning|cold|fire|force|lightning|necrotic|piercing|poison|psychic|radiant|slashing|thunder'
 const DAMAGE = String.raw`(?:\d+\s*\((?<dice>${DICE})\)|\b(?<flat>\d+))\s+(?<type>(?:${TYPES})(?: or (?:${TYPES}))?\s+)?damage`
-const HEALING = String.raw`\d+\s*\((?<healing>${DICE})\)\s+hit points`
+const HEALING = String.raw`regains?[^.]*?\d+\s*\((?<healing>${DICE})\)\s+hit points`
+const LOSS = String.raw`loses?\s+\d+\s*\((?<loss>${DICE})\)\s+hit points`
+const REDUCTION = String.raw`hit point maximum (?:decreases |is reduced )?by\s+\d+\s*\((?<reduction>${DICE})\)`
+const AMOUNT = new RegExp([DAMAGE, HEALING, LOSS, REDUCTION].join('|'), 'gi')
+const ABILITY = Object.values(ABILITIES).join('|')
+const SAVE = new RegExp(String.raw`DC (?<dc>\d+) (?<ability>(?:${ABILITY})(?: or (?:${ABILITY}))?) saving throw`, 'g')
 
 function recipe(dice) {
   const [, count, sides, sign, bonus] = /^(\d+)d(\d+)(?:([+-])(\d+))?$/.exec(dice.replace(/\s/g, ''))
@@ -27,36 +32,75 @@ function recipe(dice) {
 }
 const show = r => r.count ? `${r.count}d${r.sides}${r.bonus > 0 ? '+' : ''}${r.bonus || ''}` : String(r.bonus)
 
-/** Every damage or healing amount in one stat block entry, in reading order. */
-export function readDamage(text) {
-  const found = []
+/** Saves a target makes. Leaves out the monster's own save against letting go of a swallowed creature. */
+function readSaves(text) {
+  return [...text.matchAll(SAVE)]
+    .filter(m => !/^[^.]*\bor regurgitate\b/.test(text.slice(m.index)))
+    .map(m => ({ index: m.index, dc: m.groups.dc, ability: m.groups.ability }))
+}
+
+/** When an amount applies, or undefined for what the action always deals. */
+function readTiming(text, start, end, save, first) {
+  const opening = Math.max(...[...text.slice(0, start).matchAll(/\.\s+(?=[A-Z])|\n|Hit:/g)].map(m => m.index + m[0].length), 0)
+  const lead = text.slice(opening, start)
+  const rest = /^.*?(?:;|\.(?=\s+[A-Z]|\s*$)|\n|$)/.exec(text.slice(end))[0]
+  if (/at the (?:start|end) of each\b/i.test(rest)) return 'each turn'
+  if (/saving throw|failed save|on a failure/i.test(lead)) return save && !save.ability.includes(' or ') ? `failed ${save.ability.slice(0, 3)} save` : 'failed save'
+  if (/at the (?:start|end) of each\b/i.test(lead)) return 'each turn'
+  if (/every 24 hours/i.test(rest)) return 'each day'
+  if (/for every 10 feet/i.test(rest)) return 'per 10 ft. thrown'
   const hit = text.indexOf('Hit:')
-  for (const m of text.matchAll(new RegExp(`${DAMAGE}|${HEALING}`, 'gi'))) {
-    const { dice, flat, type, healing } = m.groups
+  if (hit < 0) return first ? undefined : 'if it applies'
+  const sinceHit = text.slice(hit, start).replace(/if used with two hands[^,.]*/gi, '')
+  return hit > start || /\b(?:if|when|whenever|each|until|while)\b/i.test(sinceHit) ? 'if it applies' : undefined
+}
+
+function scan(text) {
+  const found = []
+  const saves = readSaves(text)
+  for (const m of text.matchAll(AMOUNT)) {
+    const { dice, flat, type, healing, loss, reduction } = m.groups
     const before = text.slice(0, m.index)
-    const after = text.slice(m.index + m[0].length)
+    const end = m.index + m[0].length
+    const after = text.slice(end)
     // A bare number is an amount only right after "Hit:". Elsewhere it is a threshold.
     if (flat && !/Hit:\s*$/.test(before)) continue
-    if (healing && !/regains?[^.]*$/i.test(before)) continue
+    // Already part of the attacks above it, so a second button would count it twice.
+    if (/^[^.]*\(included in the attacks?\)/.test(after)) continue
     const previous = found.at(-1)
-    const alternative = !healing && previous && /(?:\bor|damage[^.]*,)\s+$/.test(before) && !/\bplus\s+$/.test(before)
+    const alternative = (dice || flat) && previous && /(?:\bor|damage[^.]*,)\s+$/.test(before)
     // What this amount is for: "if used with two hands", "in melee", "with shillelagh".
     const clause = /^\s*,?\s*((?:if (?:used|wielded|the swarm)|in|while enlarged|with|at range)\b.*?)(?=,|\.| or \d)/i.exec(after)?.[1]
       .replace(/^if (?:used|wielded) with two hands.*/, 'two hands').replace(/^if the swarm has half of its hit points or fewer/, 'at half its hit points')
-    // Damage behind a save or a condition is not dealt on every hit.
-    const lead = before.slice(Math.max(hit, 0)).replace(/if used with two hands[^,.]*/gi, '')
-    const later = hit < 0 ? found.length > 0
-      : hit > m.index || /saving throw|\b(?:if|when|whenever|each|until|while)\b|\bat the (?:start|end)\b/i.test(lead)
+    const save = saves.findLast(entry => entry.index < m.index)
+    const together = previous && (alternative || /\bplus\s+$/.test(before))
+    const when = together ? previous.when : healing ? undefined : readTiming(text, m.index, end, save, !previous)
     found.push({
-      type: healing ? 'healing' : type?.trim().toLowerCase() ?? (alternative ? previous.type : 'extra'),
-      timing: alternative ? previous.timing : later ? 'conditional' : 'immediate',
-      recipe: flat ? { count: 0, sides: 6, bonus: Number(flat) } : recipe(dice ?? healing),
-      ...(alternative ? { choice: clause ?? 'otherwise' } : {}),
+      type: healing ? 'healing' : loss ? 'hit point loss' : reduction ? 'hit point maximum loss'
+        : type?.trim().toLowerCase() ?? (alternative ? previous.type : 'extra'),
+      timing: when ? 'conditional' : 'immediate', ...(when ? { when } : {}),
+      recipe: flat ? { count: 0, sides: 6, bonus: Number(flat) } : recipe(dice ?? healing ?? loss ?? reduction),
+      ...(alternative ? { choice: clause ?? 'otherwise' } : {}), end, save,
     })
     if (alternative) previous.choice ??= /^(.*?)(?= or \d|,|\.)/.exec(text.slice(previous.end))?.[1].trim() || (clause === 'two hands' ? 'one hand' : 'normally')
-    found.at(-1).end = m.index + m[0].length
   }
-  return found.map(({ end, ...amount }) => amount)
+  return found
+}
+
+/** Every amount of damage, healing or lost hit points in one stat block entry, in reading order. */
+export function readDamage(text) {
+  return scan(text).map(({ end, save, ...amount }) => amount)
+}
+
+/** The save or check a target makes against the entry. */
+export function readTarget(text) {
+  // With several saves, the one that decides the damage matters most.
+  const save = scan(text).find(amount => amount.when?.startsWith('failed'))?.save ?? readSaves(text)[0]
+  const check = !save && new RegExp(String.raw`DC (\d+) (${ABILITY})(?: \([^)]*\))? check`).exec(text)
+  return [
+    save && `${save.ability} save DC ${save.dc}`, save && /half as much|half the (?:\w+ )?damage/.test(text) && 'half on success',
+    check && `${check[2]} check DC ${check[1]}`, /escape DC \d+/.exec(text)?.[0],
+  ].filter(Boolean).join(' · ')
 }
 
 function readUsage(usage) {
@@ -74,6 +118,13 @@ function readArmor(a) {
   return String(a.value)
 }
 
+/** Lists the same total once: "17 (natural armor, shield)". */
+function readArmors(list) {
+  const texts = list.map(readArmor)
+  const same = texts.length > 1 && list.every(a => a.value === list[0].value)
+  return same ? `${list[0].value} (${texts.map(text => text.replace(/^\d+ \((.*)\)$/, '$1')).join(', ')})` : texts.join(', ')
+}
+
 export function convert(raw, differences) {
   if (RESERVED.test(raw.name)) throw new Error(`Not open content: ${raw.name}`)
   const actions = []
@@ -82,23 +133,25 @@ export function convert(raw, differences) {
     const text = (a.desc ?? '').replace(/[\u2212\u2013](?=\s*\d)/g, '-').replace(/\r/g, '').trim()
     const damage = readDamage(text)
     const data = (a.damage ?? []).flatMap(d => d.from?.options ?? [d]).map(d => String(d.damage_dice).replace(/\s/g, ''))
-    const written = damage.filter(d => d.type !== 'healing').map(d => show(d.recipe))
+    const written = damage.filter(d => d.type !== 'healing' && !d.type.startsWith('hit point')).map(d => show(d.recipe))
     if ([...data].sort().join() !== [...written].sort().join()) differences[`${raw.index}/${a.name}`] = { data: data.join(' '), text: written.join(' ') }
     const attack = /([+-]\d+) to hit/.exec(text)?.[1]
     // The data gives a bonus of 0 to a dozen entries that are not attacks, such as a vampire's Move.
     if (a.attack_bonus && Number(attack) !== a.attack_bonus) throw new Error(`Attack bonus differs: ${raw.name} ${a.name}`)
-    const ability = 'Strength|Dexterity|Constitution|Intelligence|Wisdom|Charisma'
-    const save = new RegExp(`DC (\\d+) (${ability}) saving throw`).exec(text)
-    const check = !save && new RegExp(`DC (\\d+) (${ability})(?: \\([^)]*\\))? check`).exec(text)
-    const target = [
-      save && `${save[2]} save DC ${save[1]}`, save && /half as much/.test(text) && 'half on success',
-      check && `${check[2]} check DC ${check[1]}`, /escape DC \d+/.exec(text)?.[0],
-    ].filter(Boolean).join(' · ')
-    actions.push({
+    const target = readTarget(text)
+    const entry = {
       id: `${group}-${i}`, name: a.name, group, text, damage: damage.map((d, n) => ({ id: String(n), ...d })),
       ...(attack ? { attackBonus: Number(attack) } : {}),
       ...(target ? { target } : {}),
       ...(a.usage ? { usage: readUsage(a.usage) } : {}),
+    }
+    // A shillelagh changes the attack bonus as well as the damage, so it gets its own entry.
+    const cast = /\(([+-]\d+) to hit with shillelagh\)/.exec(text)?.[1]
+    if (!cast) { actions.push(entry); continue }
+    const plain = entry.damage.filter(d => d.choice !== 'with shillelagh')
+    actions.push({ ...entry, damage: plain.length > 1 ? plain : plain.map(({ choice, ...d }) => d) }, {
+      ...entry, id: `${entry.id}-shillelagh`, name: `${a.name} with shillelagh`, attackBonus: Number(cast),
+      damage: entry.damage.filter(d => d.choice === 'with shillelagh').map(({ choice, ...d }) => d),
     })
   }
   const scores = Object.fromEntries(Object.entries(ABILITIES).map(([id, name]) => [id, raw[name.toLowerCase()]]))
@@ -106,7 +159,7 @@ export function convert(raw, differences) {
   return {
     index: raw.index, name: raw.name, size: raw.size, type: raw.type.startsWith('swarm') ? 'swarm' : raw.type,
     ...(raw.subtype ? { subtype: raw.subtype } : {}), alignment: raw.alignment, cr: raw.challenge_rating, xp: raw.xp,
-    ac: raw.armor_class.map(readArmor).join(', '), hp: `${raw.hit_points} (${raw.hit_points_roll})`,
+    ac: readArmors(raw.armor_class), hp: `${raw.hit_points} (${raw.hit_points_roll})`,
     speed: Object.entries(raw.speed).map(([k, v]) => v === true ? k : k === 'walk' ? v : `${k} ${v}`).join(', '), scores,
     saves: Object.fromEntries(Object.keys(ABILITIES).map(id => [id, proficient(`saving-throw-${id}`)[0]?.value ?? Math.floor((scores[id] - 10) / 2)])),
     skills: proficient('skill-').map(p => `${p.proficiency.name.replace('Skill: ', '')} ${p.value < 0 ? '−' : '+'}${Math.abs(p.value)}`).join(', '),
