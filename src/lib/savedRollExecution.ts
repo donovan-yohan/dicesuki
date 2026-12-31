@@ -665,7 +665,7 @@ export async function executePhysicalSavedRoll(
 export function removeExplosionDice(): void {
   const { activeSavedRoll: active, savedRollExecution } = useDiceStore.getState()
   if (!active?.plan || savedRollExecution) return
-  const { dice, removeDice } = useMultiplayerStore.getState()
+  const { dice, removeDice, clearRoomActionError } = useMultiplayerStore.getState()
   // Go by what is on the table: a die thrown out by hand takes its place in the
   // recipe with it, and if it was the first of a chain the next one stands in.
   const planned = new Set(getPlanDiceIds(active.plan))
@@ -675,9 +675,14 @@ export function removeExplosionDice(): void {
   const extra = getExplosionDiceIds(left.plan)
   if (!extra.length) return
   // Keep the extras in the plan until the room confirms, or they would count as added by hand for a moment.
+  clearRoomActionError()
   publishPlan(withFreshWaves(left.plan), left.recipe, extra)
   useDiceStore.setState({ rollNotice: null })
   removeDice(extra)
+  if (useMultiplayerStore.getState().roomActionError) {
+    // The extras are still there, so they still belong to the throw that made them.
+    useDiceStore.setState({ activeSavedRoll: active, rollNotice: 'Couldn’t reset the dice. Try again.' })
+  }
 }
 
 // The room already launched the dice. Never block scoring on a panel or storage observer.

@@ -231,7 +231,8 @@ pub fn generate_spawn_position(n: usize, bounds: &ArenaBounds) -> [f32; 3] {
 }
 
 /// Clamp a position into the playable arena, leaving `wall_margin` of X/Z
-/// clearance from the walls and pinning Y to `[GROUND_Y, CEILING_Y]`. Returns the
+/// clearance from the walls and keeping Y between the floor and the underside of the
+/// lid, so a die is never put down on top of it. Returns the
 /// input unchanged when already inside, so callers can detect a move by equality.
 ///
 /// The margin is a parameter because callers want different clearances: a spawn
@@ -243,7 +244,8 @@ pub fn clamp_position_within(position: [f32; 3], bounds: &ArenaBounds, wall_marg
     let max_z = (bounds.half_z - wall_margin).max(0.0);
     [
         position[0].clamp(-max_x, max_x),
-        position[1].clamp(GROUND_Y, CEILING_Y),
+        // The lid is a slab 1 U thick centred on CEILING_Y, and a die needs 1 U below it.
+        position[1].clamp(GROUND_Y, CEILING_Y - 1.5),
         position[2].clamp(-max_z, max_z),
     ]
 }

@@ -326,6 +326,8 @@ function keptFlags(): Array<[string, boolean]> {
   return Array.from(aggregate.dice.entries()).map(([id, die]) => [id, die.kept])
 }
 
+const { sendMessage, removeDice } = useMultiplayerStore.getState()
+
 describe('executePhysicalSavedRoll', () => {
   beforeEach(() => {
     window.localStorage.clear()
@@ -344,6 +346,8 @@ describe('executePhysicalSavedRoll', () => {
     // The determinism cases spy on `Math.random`; leaving one installed would
     // silently fix the RNG for every test that runs after them in this file.
     vi.restoreAllMocks()
+    // A spied action is copied into every later state, where restoring cannot reach it.
+    useMultiplayerStore.setState({ sendMessage, removeDice })
   })
 
   it('drops the product and its HUD restart when the room removes the d8', async () => {
@@ -1084,6 +1088,25 @@ describe('executePhysicalSavedRoll', () => {
       await waitFor(() => expect(useDiceStore.getState().rollHistory).toHaveLength(2))
       expect(useDiceStore.getState().rollHistory.map(row => row.sum)).toEqual([11, 13])
       expect(useDiceStore.getState().activeSavedRoll).toMatchObject({ name: 'Advanced roll', flatBonus: 3 })
+    })
+
+    it('leaves the throw as it was when the reset cannot be sent', async () => {
+      const room = createFakeRoom([6, 2])
+      await run(makeRoll({ exploding: { on: 'max' } }, 3), room.backend)
+      await room.quiesce()
+      const before = useDiceStore.getState().activeSavedRoll
+      const socket = { send: vi.fn(() => { throw new Error('closed') }) }
+      useMultiplayerStore.setState({ socket: socket as never })
+      removeExplosionDice()
+      expect(socket.send).toHaveBeenCalledOnce()
+      expect(useDiceStore.getState().activeSavedRoll).toBe(before)
+      expect(useDiceStore.getState().rollNotice).toBe('Couldn’t reset the dice. Try again.')
+
+      // The connection is back, so the same button works.
+      socket.send.mockImplementation(() => undefined as never)
+      removeExplosionDice()
+      expect(useDiceStore.getState().activeSavedRoll?.replacingIds).toEqual([room.spawnLog[1].id])
+      expect(useDiceStore.getState().rollNotice).toBeNull()
     })
 
     it('does not bring back a die thrown out before the reset', async () => {

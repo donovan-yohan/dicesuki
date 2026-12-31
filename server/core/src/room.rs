@@ -403,7 +403,7 @@ pub struct ServerDie {
     pub settled_rotation: Option<[f32; 4]>,
     /// Result this die must still show once it stops, because the table was resized
     /// or the die was carried to another one, and nobody rolled it. Cleared as soon
-    /// as the table is still, or by the next roll or drag.
+    /// as the table is still, or by the next roll, drag or shake.
     pub kept_face: Option<u32>,
 }
 
@@ -850,7 +850,9 @@ impl Room {
                 .collect();
 
             for die_id in &target_ids {
-                if let Some(die) = self.dice.get(die_id) {
+                if let Some(die) = self.dice.get_mut(die_id) {
+                    // A shake is a throw, so whatever it lands on counts.
+                    die.kept_face = None;
                     if let Some(handle) = die.body_handle {
                         if delta_v != [0.0, 0.0, 0.0] {
                             self.physics.apply_velocity_impulse(handle, delta_v);
@@ -1185,11 +1187,12 @@ impl Room {
             if clamped == die.position {
                 continue;
             }
-            if die.drag_state.is_none() && (!die.is_rolling || self.physics.is_on_floor(handle)) {
+            // A die with a kept result was moved by an earlier resize, not thrown.
+            if die.drag_state.is_none() && (!die.is_rolling || die.kept_face.is_some()) {
                 resting.insert(die.id.clone());
             } else {
-                // Still in the air, so it has no result to keep yet.
-                self.physics.move_body_keep_rotation(handle, clamped);
+                // Thrown and still going. Stopping it here would decide the roll.
+                self.physics.shift_body(handle, clamped);
                 die.position = clamped;
                 die.resume_rolling();
                 self.is_simulating = true;
@@ -1221,7 +1224,7 @@ impl Room {
             .filter(|die| die.drag_state.is_none())
             .filter_map(|die| {
                 let handle = die.body_handle?;
-                if die.is_rolling && !self.physics.is_on_floor(handle) {
+                if die.is_rolling && die.kept_face.is_none() && !self.physics.is_on_floor(handle) {
                     return None;
                 }
                 let at = self.physics.get_position(handle)?;
@@ -1854,7 +1857,8 @@ impl Room {
             }
         }
 
-        if !newly_settled.is_empty() && self.dice.values().all(|die| !die.is_rolling) {
+        // Also when the last moving die was taken away instead of settling.
+        if self.dice.values().all(|die| !die.is_rolling) {
             for die in self.dice.values_mut() {
                 die.kept_face = None;
             }
@@ -3381,6 +3385,58 @@ mod tests {
         for die in room.dice.values() {
             assert_eq!(die.face_value, Some(detect_face_value(die.rotation, die.dice_type)), "the die shows the result it reports");
             assert!(die.kept_face.is_none(), "the next throw is free");
+        }
+    }
+
+    #[test]
+    fn test_resizing_mid_roll_never_decides_it() {
+        let mut faces = HashSet::new();
+        for _ in 0..12 {
+            let mut room = Room::new("t".to_string(), ArenaBounds::from_aspect_and_area(16.0 / 9.0, 368.64));
+            room.add_player(make_player("p1", "Host")).unwrap();
+            room.host_id = Some("p1".to_string());
+            room.spawn_dice_with_physics("p1", vec![carried_request("d1", [10.0, 0.6, 0.0], Some([0.0, 0.0, 0.0, 1.0]))]).unwrap();
+            room.roll_player_dice("p1", None).unwrap();
+            room.set_arena("p1", 16.0 / 9.0, Some(92.16)).unwrap();
+            faces.insert(settled_faces(&mut room)["d1"]);
+        }
+        assert!(faces.len() > 1, "every throw landed on {faces:?}");
+    }
+
+    #[test]
+    fn test_kept_results_end_when_the_table_is_still_or_shaken() {
+        let resized = || {
+            let mut room = Room::new("t".to_string(), ArenaBounds::from_aspect_and_area(16.0 / 9.0, 368.64));
+            room.add_player(make_player("p1", "Host")).unwrap();
+            room.host_id = Some("p1".to_string());
+            set_motion_control(&mut room, MotionControl::OwnDice);
+            for (id, x) in [("near", 0.0), ("far", 10.0)] {
+                room.spawn_dice_with_physics("p1", vec![carried_request(id, [x, 0.6, 0.0], Some([0.0, 0.0, 0.0, 1.0]))]).unwrap();
+            }
+            settled_faces(&mut room);
+            room.set_arena("p1", 16.0 / 9.0, Some(92.16)).unwrap();
+            assert_eq!(room.dice["near"].kept_face, Some(6));
+            room
+        };
+        let mut removed = resized();
+        removed.remove_dice("p1", &["far".to_string()]);
+        removed.physics_tick();
+        assert_eq!(removed.dice["near"].kept_face, None);
+
+        let mut shaken = resized();
+        shaken.set_motion_field("p1", [70.0, 380.0, 0.0]).unwrap();
+        shaken.physics_tick();
+        assert!(shaken.dice.values().all(|die| die.kept_face.is_none()));
+    }
+
+    #[test]
+    fn test_carried_die_is_never_put_on_top_of_the_lid() {
+        for y in [10.5, 99.0] {
+            let mut room = Room::new("t".to_string(), ArenaBounds::default());
+            room.add_player(make_player("p1", "Host")).unwrap();
+            room.spawn_dice_with_physics("p1", vec![carried_request("d1", [0.0, y, 0.0], Some([0.0, 0.0, 0.0, 1.0]))]).unwrap();
+            settled_faces(&mut room);
+            assert!(room.dice["d1"].position[1] < 1.0, "ended at {}", room.dice["d1"].position[1]);
         }
     }
 
