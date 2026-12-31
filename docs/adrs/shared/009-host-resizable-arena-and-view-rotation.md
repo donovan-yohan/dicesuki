@@ -85,7 +85,9 @@ Feasibility (from a code audit) confirms the pieces:
   A small table can be too full for that, so a die that tumbles is turned to an identical pose
   showing its kept result when it stops (`kept_face`, `turn_to_face`). Dice carried into a new
   room follow the same rule. A roll, drag or shake releases it, and so does a still table.
-* A resize MUST NOT stop or steer a throw in progress. Moving dice keep their speed and spin.
+* A resize MUST NOT touch a throw in progress, because moving the walls or the dice changes the
+  odds. The room holds the host's latest choice while dice are in play, then resizes and
+  broadcasts once they stop.
 * Physics constants and dice MUST NOT scale with the table. The camera fits the walls, so a
   bigger floor is what draws the dice smaller.
 * The client offers Small, Medium, Large and Huge, which are 0.8, 1, 1.25 and 1.6 times the

@@ -760,14 +760,6 @@ impl PhysicsWorld {
         }
     }
 
-    /// Move a body to `position` without touching how it turns or travels, so a throw
-    /// in progress carries on from there.
-    pub fn shift_body(&mut self, handle: RigidBodyHandle, position: [f32; 3]) {
-        if let Some(rb) = self.rigid_body_set.get_mut(handle) {
-            rb.set_translation(position.into(), true);
-        }
-    }
-
     /// Opposite corners of the upright box around a body where it is right now.
     #[must_use]
     pub fn body_box(&self, handle: RigidBodyHandle) -> Option<([f32; 3], [f32; 3])> {
