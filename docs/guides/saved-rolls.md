@@ -1,9 +1,42 @@
-# Saved Rolls Bonus System
+# Saved rolls and the roll calculator
 
 > Part of the [Harness documentation system](../../CLAUDE.md). Edit this file for detailed saved rolls guidance.
 
-## Overview
-The saved rolls feature allows users to save dice roll configurations with bonuses (flat bonuses and per-die bonuses) and advanced mechanics (keep/drop, exploding, reroll, min/max clamps, success counting). The system intelligently manages bonus state to ensure bonuses only apply when appropriate.
+## Editing a roll
+
+Tap the score at the top of the table. The calculator opens with the dice you rolled. To start empty, open **Saved → New roll**.
+
+The score shows a name only for a saved roll. A `*` after the name means the table no longer matches what you saved.
+
+To roll a d20 against a d6 with a +2 bonus:
+
+1. Start with a d20. Choose the die under the formula to pick a set or one die you own. Tap **Done**.
+2. Tap **−**, **(**, **d6**, **+**. Tap **123** to turn the keypad to numbers, then **2**, **)**. The formula reads `1d20 - (1d6 + 2)`. With faces 15 and 4, that's `15 - (4 + 2) = 9`.
+3. Choose **Roll now** for a single throw, or **Save roll** to name the formula and keep it under **Saved**. Guest rolls stay on this device.
+4. To change the bonus, tap the result or choose **Edit** on the saved roll. Tap the **2** and type a new amount. Choose **Update roll** to change that entry or **Save a copy** on the naming screen for a separate entry. Past throws keep their original scores.
+
+### The keypad
+
+**Dice**, **123** and **Rules** turn the same keypad to different keys. The formula, brackets, operators, backspace and **C** stay where they are, and the sheet keeps its size whatever is typed. A keyboard works on any page.
+
+| Type | Means |
+|---|---|
+| `4` `d6` | Four d6 |
+| `2` `(` `d20` `+` `1` `)` | Roll d20 + 1 twice, with fresh dice each time |
+| `2` `×` `(` `d20` `+` `1` `)` | Roll d20 + 1 once and double it |
+| `d20`, **Rules**, **Keep best** | Advantage: roll two d20s and keep the higher |
+
+Tap a term to work from there. Digits replace a number or change how many dice a term rolls, a die or operator goes in after it, and **(** opens a bracket in front of it. Backspace removes it.
+
+**Rules** act on the highlighted die. One tap turns a rule on, **−** and **+** adjust it, and another tap turns it off (`diceRules.ts`).
+
+## How the calculator scores a roll
+
+`RollBuilder` edits a `rollDraft` of entry objects, numbers, operators and brackets. `rollFormula.ts` stores an ordinary sum as the original `dice` and `flatBonus` fields. More complex expressions add `formula`, an ordered list of entry references, nonnegative integers and `+`, `-`, `*`, `(` and `)` tokens. Each entry must occur exactly once. Multiplication binds before addition and subtraction.
+
+A number touching an opening bracket repeats the bracket. The entries inside hold the dice for **every** repeat, so spawning, capacity and die choices need no special case, and `evaluateFormula` adds plain numbers once per repeat (`copiesAt`). A repeated bracket can't multiply dice by dice or keep some of its dice, because one subtotal can't be split back into throws. `2(d20+1)` alone is saved as the older bonus-per-die form (`quantity: 2, perDieBonus: 1`) and opens as brackets again. Success-counting rolls keep their existing sum-only rules.
+
+The same expression evaluator computes the preview range and scores the final entry subtotals **after** per-die rules, keep/drop and percentile pairing. It rejects incomplete brackets, disconnected references and unsafe integer ranges before execution clears the table. A reroll uses the expression on new faces. History records the expression and name at the time of the throw, separately from the editable library.
 
 ## Architecture
 
@@ -11,9 +44,9 @@ The saved rolls feature allows users to save dice roll configurations with bonus
 1. **`useDiceStore.ts`**: Manages `activeSavedRoll` state with bonus + plan tracking
 2. **`savedRollPlan.ts`**: Maps a roll's mechanics onto physical room dice, and scores them
 3. **`savedRollExecution.ts`**: Runs the roll as spawn waves over the room protocol
-4. **`SavedRollsPanel.tsx`**: Thin wrapper — latch, inline errors, panel close
+4. **`SavedRollsPanel.tsx`**: Owns the editor target, save/update, execution latch and inline errors
 5. **`useMultiplayerStore.ts`**: Owns authoritative room dice and protocol acknowledgements
-6. **`Scene.tsx`**: Reads room dice and displays results with bonuses and kept/dropped state
+6. **`ResultDisplay.tsx`**: Shows the score and opens the calculator from the current recipe or table dice
 7. **`diceHelpers.ts`**: Formats saved roll formulas, badges and ranges
 
 ### Bonus State Structure
@@ -22,6 +55,7 @@ activeSavedRoll: {
   name: string
   flatBonus: number                    // Flat bonus added to total (e.g., +4)
   perDieBonuses: Map<string, number>   // Per-die bonuses (dice ID → bonus), group roots only
+  recipe?: SavedRoll                   // Snapshot for editing this throw
   plan?: SavedRollPlan                 // Advanced mechanics, mapped to room dice ids
 } | null
 ```
@@ -31,7 +65,7 @@ activeSavedRoll: {
 ### 1. Execute Saved Roll
 When user executes a saved roll (e.g., "6d6 + 4"):
 - Clears the local player's current room dice and waits for the exact removals
-- Expands saved-roll sources in order; owned sources use `addDie(type, inventoryDieId)` so presentation metadata flows, while anonymous sources use `addGenericDie(type)`
+- Expands saved-roll sources in order; owned sources use `addDie(type, inventoryDieId)` so presentation metadata flows, while anonymous sources use the chosen set or the owned-first default
 - Waits for `dice_spawned` to contain every exact client request ID for the local owner; response arrival order does not matter
 - Reconciles each confirmed room die ID to its requested per-die bonus
 - Sends `roll`, waits for the matching local `roll_started`, then marks the saved roll used and closes the panel
@@ -40,8 +74,8 @@ When user executes a saved roll (e.g., "6d6 + 4"):
 ### 2. Result Display
 Shows total with bonuses:
 - **Grand Total**: `diceSum + perDieBonusesTotal + flatBonus`, or the plan's aggregate when the roll uses advanced mechanics
-- **Individual Dice**: Shows the reconciled per-die bonus next to each face value
-- **Flat Bonus**: Shows a separate bonus chip when non-zero (hidden in success-counting mode, which ignores it)
+- **Individual Dice**: Up to six results get a chip each, with the reconciled per-die bonus next to the face. Past six, each die type gets one chip with its count and what it added to the total
+- **Flat Bonus**: The last chip. Success counting ignores it
 - **Dropped dice**: Dimmed and struck through, with an `N dropped` hint
 - **Roll notice**: A transient line for follow-up waves that ran out of table
 
@@ -82,7 +116,15 @@ Bonuses, keep/drop, percentile grouping, and advanced settings survive. Already
 consumed once-only rerolls and explosion depth stay consumed; existing explosion
 dice stay in their chains. Pending removals are not resurrected, and pending
 spawns are reconciled against the room's acknowledged table. Selecting the recipe
-again is the way to reconstruct its original dice and reset those budgets.
+again is one way to reconstruct its original dice and reset those budgets.
+
+After an exploding throw, **Reset to N dice** under the total takes away the dice
+that explosions added (`removeExplosionDice`). The dice the roll asked for stay
+where they lie, dice added by hand stay too, and the next throw can reroll and
+explode them afresh. History keeps the score as it was thrown.
+
+In a room, **Table total** adds up plain faces so everyone sees the same number, because
+bonuses are known only to whoever rolled. Your own name and bonus show under **Your dice**.
 
 Cancellation records nothing and cannot publish a stale plan, notice, history
 row, or follow-up spawn. Only the current observer can finish the sequence.
@@ -130,12 +172,19 @@ Applying the message one die at a time got this wrong twice over. Recording at r
 
 A wave sequence's own claimed dice are exempt from the *orphan mark*, since that is the reroll wave discarding its dice and `finishSavedRollWaves` owns that row. They are **not** exempt from the claim shrink above: the room still shrinks its `pending_roll` and still completes the roll from the survivors, so the claim has to follow it or that completion arrives unrecognised. Exemption from the mark and tracking of the claim are separate decisions taken in the same update.
 
-### Invariant: the backend clears the saved-roll context on every spawn
-`useMultiplayerDiceBackend.addDie`/`addGenericDie` call `clearActiveSavedRoll()` as their first act — including the executor's own follow-up-wave spawns. Therefore:
-- `clearActiveSavedRoll` **must not** touch `savedRollWavesPending`; that flag is owned solely by `beginSavedRollWaves`/`finishSavedRollWaves`. (It did once, which tore down wave tracking on the first reroll or explosion spawn and split one roll across several history rows.)
-- every wave **must** re-`publishPlan` after its spawns and **before** `markDiceRolling`, so nothing can observe a settle while the plan is missing.
+### Dice added or removed by hand
 
-Both are pinned by `src/lib/savedRollExecution.test.ts`: the fake room's spawn reproduces the `clearActiveSavedRoll` side effect, and one test drives the real `useMultiplayerDiceBackend` with only the protocol send stubbed.
+The player and the executor use different operations. `addStandardDie` is the player's. The executor uses `forSavedRoll`, which never touches the loaded roll, so its own reroll and explosion spawns are not mistaken for edits.
+
+- **Adding a die** keeps the loaded roll. `rollOnTable` appends the die as an extra term, so the total keeps the roll's rules and bonuses and rolling again throws everything on the table. A roll that counts successes is let go instead, because success counts and die faces have no shared total.
+- **Removing a die** takes it out of its group. The roll is let go when it is still in progress, when a formula loses a term, when a d100 loses one of its two dice, or when none of the roll's dice are left.
+- **The `*` beside a name** comes from `differsFromSaved`. It means the table no longer matches the saved roll. Tap the ticket and choose **Update roll** to save what's there; the mark goes once the two match.
+
+Two rules follow from this:
+- `clearActiveSavedRoll` **must not** touch `savedRollWavesPending`; that flag is owned solely by `beginSavedRollWaves`/`finishSavedRollWaves`. (It did once, which tore down wave tracking on the first reroll or explosion spawn and split one roll across several history rows.)
+- every wave **must** re-`publishPlan` after its spawns and **before** `markDiceRolling`, so nothing can observe a settle against the previous dice.
+
+`src/lib/savedRollExecution.test.ts` and `src/lib/tableRoll.test.ts` cover both.
 
 **Error scoping is per wave, not per wait.** Each wave opens with `beginWave()`, which clears `roomActionError`; every wait then fails on any error it sees, because that error can only have been raised by the wave in flight. Scoping *inside* the wait instead — ignoring an error that was already present when the wait began — looks equivalent but is not: an action and the error it raises are synchronous, so `backend.roll()` sets `roomActionError` *before* the ack wait starts, and such a wait would be blind to the very rejection it is waiting on.
 
@@ -150,52 +199,43 @@ A plan groups room dice into **chains** whose faces sum into one logical die res
 ### Notation
 `formatDiceEntry` appends in a fixed order: exploding binds to the die (`4d6!`, `4d6!5`), then ` kh2`/` kl2`, ` r≤2`, ` ≥5`, ` [2 specific]`. Min/max clamps are a badge, not notation. `calculateDiceEntryRange` returns `{ min, max, open? }`; `open` marks an exploding entry, rendered as `Range: 4 - 12+`.
 
-### Composing an entry: pinned vs auto slots (`RollDicePicker.tsx`)
-The builder assembles the **roll**; which physical dice fill it is decided per entry in a dialog opened from the entry card (the die preview / formula / source chips are one `aria-haspopup="dialog"` button). There is no standing grid of owned dice in the builder, and no inventory drop zone — PO decision (g), 2026-07-28.
+### Choosing specific dice (`RollDicePicker.tsx`)
 
-An entry of N dice has **N slots**, one per die (`expandDiceEntrySources`). Each slot is either:
-- **pinned** — a `specific` source naming one `InventoryDie` by id, or
-- **auto** — an `anonymous` source, filled owned-first at execution and falling back to a basic die once the player's dice of that type run out (`spawnEntry`).
+The die button below the formula opens the picker for the highlighted die. Changes stay in the picker until **Done**. Close or Escape cancels them.
 
-`pinDieToEntry` / `unpinDieFromEntry` move a slot between the two and **never change N**. That is the load-bearing invariant: the room-capacity validation (`getRollDiceCount`) and the executor's spawn loop both key off the dice count, so the picker cannot move it underneath them. With every slot pinned the remaining tiles go `disabled` rather than growing the entry. `collapseRollSources` merges adjacent auto slots back into one group afterwards, so pinning does not persist a row of "1 generic" sources.
+An entry of N dice has N slots. A `specific` source identifies one owned `InventoryDie`. An `anonymous` source uses the entry's `standardThemeId` if a set is selected. **Any** instead uses available owned dice first, then basic dice. The executor reserves specific dice across the entire roll before filling anonymous slots. An unavailable pin needs a replacement; a die claimed by another entry is disabled.
 
-One inventory die is one physical die, so a die pinned by another entry of the same roll is shown disabled ("In another entry") rather than hidden — `spawnDice` marks it pending on send, and a second claim would silently spawn a basic.
+`pinDieToEntry` and `unpinDieFromEntry` change the source, never the count. With a single die, picking a different die or set replaces the previous choice. With a full multi-die term, unpin the die to replace first. `collapseRollSources` combines adjacent anonymous slots for storage.
 
 **Percentile entries are pickable.** The tens half is always a plain engine die (nobody can own a `d10tens`), but the ONES half is an ordinary owned d10 and carries the entry's source, so pinning applies to it; the dialog says so inline.
 
 Tiles reuse the inventory's presentation — the real animated 3D previews — through a **single** `SharedInventoryDicePreviewCanvas` scissored across the grid. Do not mount a canvas per tile; a large collection would exhaust the browser's WebGL contexts. Tiles are also batched at `VISIBLE_DICE_BATCH_SIZE` (24, matching `InventoryPanel`) behind a "Show More": every visible preview is transformed and scissor-rendered every frame, and an unbounded grid measured single-digit fps at 60 tiles. Only the visible batch is handed to the canvas, since it builds a geometry + material entry per die it receives.
 
-Dragging a die out of the inventory into the builder is **gone** — the picker replaced it, `src/lib/inventoryDrag.ts` is deleted, and the inventory cards are no longer `draggable`.
+### Dialog focus (`useNestedDialog`)
 
-### The nested-dialog contract (`useNestedDialog`)
-
-The dialog is `fixed inset-0 z-[70]`, the same band as `HeroDieInspector`, so it sits above the `z-50` sheet that hosts it. Layering alone is not enough, because `BottomSheet` runs its own Escape and focus trap on `document`:
-
-- `BottomSheet` **yields** both while any nested `[role="dialog"][aria-modal="true"]` is mounted. Without that, one Escape dismissed two dialogs.
-- The nested dialog **must then do the job itself**, via `useNestedDialog` (`src/hooks/useNestedDialog.ts`): focus into the dialog on open and back to the opener on close, a Tab trap, and Escape — with Tab and Escape *stopped* so the sheet's handlers never see them.
-
-Both halves are required. Declaring `aria-modal` without handling anything makes the sheet yield to a dialog that then handles nothing: Escape does nothing and Tab walks out onto the HUD. `HeroDieInspector` shipped in exactly that state and is now on the same hook; `HeroDieInspector.test.tsx` mounts it inside a **real** `BottomSheet` and is the regression gate for both halves (`InventoryPanel.test.tsx` mocks the sheet away, which is why this went unnoticed).
+The picker replaces the calculator sheet while it is open. `RollBuilder` restores the matching picker trigger on return. The inventory inspector instead opens **inside** its sheet. The sheet yields Escape and Tab to the active modal dialog, and `useNestedDialog` contains focus and handles dismissal. One Escape closes only the foreground surface.
 
 Backdrop dismissal requires the press **and** the release on the backdrop. Checking the click target alone is not enough: the browser fires `click` on the nearest common ancestor of press and release, so a gesture starting on the backdrop and ending inside the dialog would dismiss it — as would a click the backdrop merely inherits when pinning re-renders the tile under the cursor.
 
 ### Percentile (d100) entries
 A d100 is a `d10tens` + `d10` PAIR combined into one 1-100 result, which changes what the mechanics can mean:
 
-- **Gated off in the builder**: exploding and reroll are hidden for a percentile entry, with an inline explanation — you cannot reroll or explode half a pair. `createSavedRollPlan` strips both, `formatDiceEntry`/`getDiceEntryBadges` omit them, and `selectRerollTargets`/`selectExplosionTargets` skip percentile groups, so a legacy row carrying those configs is dropped rather than half-applied or falsely advertised. The reroll-based quick presets (Great Weapon Fighting, Halfling Luck) are hidden for the same reason.
-- **Keep/drop IS supported**: keep/drop operates on whole pairs, which the plan expresses natively (each pair is one group), so the section and the Advantage / Disadvantage / Elven Accuracy presets stay available and `2d100 kh1` scores correctly.
+- **Blocked in the builder**: **Reroll** and **Explode on** are disabled for a percentile entry, because you cannot reroll or explode half a pair. `createSavedRollPlan` strips both, `formatDiceEntry`/`getDiceEntryBadges` omit them, and `selectRerollTargets`/`selectExplosionTargets` skip percentile groups, so a legacy row carrying those configs is dropped rather than half-applied or falsely advertised.
+- **Keep/drop IS supported**: it operates on whole pairs, which the plan expresses natively (each pair is one group), so `2d100 kh1` scores correctly.
 - **Still available**: min/max clamps and success counting, applied to the **combined** value. Their ceiling is `getEntryMax` (100), not the 90 of the tens half.
 - **One plan group per pair**, `memberIds: [tensDieId, onesDieId]`, flagged `percentile`. The group's value is `combinePercentile(tens, ones)` — `00 + 0` is 100 — not a sum. A half-settled pair scores nothing rather than reporting the tens face alone.
 - **The per-die bonus rides on the ones die** (`bonusMemberId`): the tens half is anonymous engine scaffolding that can never be an owned die.
 - **Capacity**: `getRollDiceCount` counts physical dice via `expandDiceEntrySpawns`, so 15 d100s is exactly the 30-die cap and 16 is refused.
 - **`percentileSumCorrection` is applied only to dice the plan does NOT own.** The plan combines its own pairs; correcting them again would double-count. Both the plan branch and the raw branch of `buildCycleSnapshot` and of `roll_complete` handle this.
-- **The HUD** renders a pair as ONE `D100` chip carrying the same `data-testid="result-die-chip"` / `data-dropped` contract as any other chip, so keep/drop dimming and the e2e assertions work unchanged.
+- **The HUD** renders a pair as ONE `D100` chip carrying the same `data-testid="result-die-chip"` / `data-dropped` contract as any other chip, so keep/drop dimming works unchanged. Past six results it folds into the `result-type-chip` for `D100`.
 
 ### Known limitation — remote viewers
 The plan is **client-side only** and never crosses the wire. A remote viewer in a multiplayer room sees each die's raw face and a raw face sum: no keep/drop, clamps, success counting or bonuses. Their history row is attributed (`displayName`) and carries no saved-roll name, so nothing they see is a mislabelled combined total — it is simply the unadorned dice. Correcting remote totals would need the plan on the protocol, which is out of scope for this slice.
 
 ### 3. Clear Bonuses
 `activeSavedRoll` is automatically cleared when:
-- The user manually adds dice through the room backend
+- The player adds a die to a roll that counts successes, or to one with no plan
+- Removed dice leave the roll unscorable (see [Dice added or removed by hand](#dice-added-or-removed-by-hand))
 - A saved-roll clear/spawn/roll phase fails
 - The unified dice result state is reset
 

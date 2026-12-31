@@ -5,7 +5,8 @@ import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRe
 import * as THREE from 'three'
 
 // Config
-import { resolvePixelsPerUnit, arenaFitCameraHeight } from '../config/renderScale'
+import { boxRotation, frameTable } from '../lib/tableCamera'
+import { toTableDie } from '../lib/tableRoll'
 import { useEngineConfig } from '../config/engineConfig'
 import { TABLE_ENVIRONMENT_MAP_URL } from '../config/environmentMaps'
 
@@ -23,13 +24,6 @@ import { useMultiplayerDrag } from '../hooks/useMultiplayerDrag'
 import { useSnapshotInterpolation } from '../hooks/useSnapshotInterpolation'
 
 // Utilities
-import { formatBonus } from '../lib/diceHelpers'
-import {
-  groupPercentileResults,
-  percentileSumCorrection,
-} from '../lib/percentileRolls'
-import { dieChipLabel } from '../lib/basicDice'
-import { aggregateSavedRollPlan, facesFromSettled } from '../lib/savedRollPlan'
 import { detectRenderDeviceTier } from '../lib/deviceDetection'
 import { resolveEnvironmentQuality, type EnvironmentQuality, type EnvironmentSceneRecipe } from '../lib/environmentQuality'
 import { setDirectionalShadowMapSize } from '../lib/shadowMapSizing'
@@ -42,18 +36,20 @@ import {
 } from '../lib/renderLod'
 
 // Stores
-import { useDiceStore, type DieSettledState } from '../store/useDiceStore'
+import type { SavedRoll } from '../types/savedRolls'
 import { useDragStore } from '../store/useDragStore'
 import { useInventoryStore } from '../store/useInventoryStore'
 import type { DiceShape } from '../types/diceShape'
 import type { InventoryDie } from '../types/inventory'
-import { useMultiplayerStore, type MultiplayerDie as MultiplayerDieState } from '../store/useMultiplayerStore'
+import { SOLO_WORKER_SERVER_URL, useMultiplayerStore } from '../store/useMultiplayerStore'
 import { useUIStore } from '../store/useUIStore'
-import { swapsAxes } from '../lib/viewRotation'
 import { isPaymentsEnabled } from '../lib/paymentsConfig'
 
 // Components
-import { TableHud } from './layout/TableHud'
+import { HudFade } from './HudFade'
+import { TableHud, type RoomAction } from './layout/TableHud'
+import { ResultDisplay } from './layout/ResultDisplay'
+import { SoloRoomControls } from './multiplayer/SoloRoomControls'
 import { SceneAssetErrorBoundary } from './SceneAssetErrorBoundary'
 import { MultiplayerArena } from './multiplayer/MultiplayerArena'
 import { MultiplayerDie } from './multiplayer/MultiplayerDie'
@@ -266,6 +262,7 @@ function ThemedLighting({ quality }: { quality?: EnvironmentQuality }) {
         color={lighting.directional.color}
         intensity={lighting.directional.intensity}
         castShadow
+        shadow-intensity={currentTheme.id === 'default' ? 0.6 : 1}
         shadow-bias={currentTheme.environment.scene?.shading === 'cel' ? -0.00015 : 0}
         shadow-normalBias={currentTheme.environment.scene?.shading === 'cel' ? 0.015 : 0}
         // Frustum bounds are set to the arena size in the effect above.
@@ -399,51 +396,24 @@ function RoomVisuals({ renderDeviceTier, recipe, quality }: {
   return (
     <>
       <MultiplayerCamera />
+      <HudFade />
       {recipe ? <SceneEnvironment recipe={recipe} quality={quality} tRef={tRef} /> : <MultiplayerArena />}
       <MultiplayerDiceRenderer renderDeviceTier={renderDeviceTier} tRef={tRef} />
     </>
   )
 }
 
-/** Fits the authoritative room bounds while preserving the existing dice scale. */
 function MultiplayerCamera() {
-  const { camera, size } = useThree()
-  // The room delivers its actual arena bounds (Shared-ADR-007/009). The camera
-  // frames THOSE, so a host-chosen shared shape fits every viewport (letterboxing
-  // when the arena aspect differs from the window) and reflows on a resize.
+  const { camera, size, invalidate } = useThree()
   const engineConfig = useEngineConfig()
-  // This client's local view rotation (ADR 009) — camera-only, never the world.
-  const viewRotation = useUIStore((s) => s.viewRotation)
+  const viewRotation = useUIStore(s => s.viewRotation)
+  const solo = useMultiplayerStore(state => state.serverUrl === SOLO_WORKER_SERVER_URL)
 
-  useEffect(() => {
-    if (!('fov' in camera)) return // Only for PerspectiveCamera
-    const perspCamera = camera as THREE.PerspectiveCamera
-    const halfFovV = ((perspCamera.fov * Math.PI) / 180) / 2
-
-    // A 90°/270° view swaps which arena axis maps to the viewport height vs width,
-    // so the fit uses swapped half-extents.
-    const swap = swapsAxes(viewRotation)
-    const cameraHeight = engineConfig
-      ? arenaFitCameraHeight(
-          swap ? engineConfig.arenaHalfZ : engineConfig.arenaHalfX,
-          swap ? engineConfig.arenaHalfX : engineConfig.arenaHalfZ,
-          size.width,
-          size.height,
-          perspCamera.fov,
-        )
-      // Pre-config fallback (before room_state arrives): legacy fixed-scale framing.
-      : size.height / resolvePixelsPerUnit() / (2 * Math.tan(halfFovV))
-
-    perspCamera.position.set(0, cameraHeight, 0)
-    perspCamera.lookAt(0, 0, 0)
-    // Client-only view rotation: spin the camera about the vertical (view) axis.
-    // Pointer raycasts use this camera, so drag/throw stay correct for free; only
-    // the sensor-derived motion impulse needs a matching rotation (ADR 009).
-    if (viewRotation !== 0) {
-      perspCamera.rotateOnWorldAxis(new THREE.Vector3(0, 1, 0), (viewRotation * Math.PI) / 180)
-    }
-    perspCamera.updateProjectionMatrix()
-  }, [camera, size.width, size.height, engineConfig, viewRotation])
+  useLayoutEffect(() => {
+    if (!(camera instanceof THREE.PerspectiveCamera)) return
+    frameTable(camera, engineConfig, boxRotation(viewRotation, engineConfig, size, solo), size)
+    invalidate()
+  }, [camera, size, engineConfig, viewRotation, solo, invalidate])
 
   return null
 }
@@ -463,6 +433,8 @@ function MultiplayerCamera() {
  */
 interface SceneProps {
   onReady?: () => void
+  openInvite?: boolean
+  onLeaveRoom?: () => void
 }
 
 /**
@@ -488,7 +460,7 @@ function SceneReadySignal({ onReady }: SceneProps) {
   return null
 }
 
-function SceneContent({ onReady }: SceneProps) {
+function SceneContent({ onReady, openInvite, onLeaveRoom }: SceneProps) {
   // Get requestPermission from state context
   const { requestPermission } = useDeviceMotionState()
 
@@ -533,11 +505,11 @@ function SceneContent({ onReady }: SceneProps) {
   }, [])
   const [isDiceManagerOpen, setIsDiceManagerOpen] = useState(false)
   const [isHistoryOpen, setIsHistoryOpen] = useState(false)
-  const [isSavedRollsOpen, setIsSavedRollsOpen] = useState(false)
+  const [rollSurface, setRollSurface] = useState<SavedRoll | 'library' | 'new' | null>(null)
   const [isInventoryOpen, setIsInventoryOpen] = useState(false)
   const [isSettingsOpen, setIsSettingsOpen] = useState(false)
   const [isShopOpen, setIsShopOpen] = useState(false)
-  const [isPlayerPanelOpen, setIsPlayerPanelOpen] = useState(false)
+  const [roomAction, setRoomAction] = useState<RoomAction | null>(openInvite ? 'invite' : null)
   const [inspectedInventoryDieId, setInspectedInventoryDieId] = useState<string | null>(null)
   const [renderDeviceTier, setRenderDeviceTier] = useState<RenderDeviceTier>(() => getRenderDeviceTierOverride() ?? 'low')
   const [showRenderLodDebug, setShowRenderLodDebug] = useState(false)
@@ -545,9 +517,9 @@ function SceneContent({ onReady }: SceneProps) {
   const railBeforeOverlayRef = useRef(false)
 
   // Detect if mobile. Resolved synchronously on the first render, not in the
-  // effect below: the HUD cluster collapses when the mobile-only motion toggle
-  // is absent, so a `false` first paint would lay a phone out as desktop and
-  // then reflow the whole cluster one slot when the effect landed.
+  // effect below: the dock loses a slot when the motion toggle is absent, so a
+  // `false` first paint would lay a phone out as desktop and then reflow the
+  // whole dock when the effect landed.
   const [isMobile, setIsMobile] = useState(
     () => typeof window !== 'undefined' && window.innerWidth < 768,
   )
@@ -614,14 +586,7 @@ function SceneContent({ onReady }: SceneProps) {
   const tableDice = useMemo<TableDieSummary[]>(() => {
     return Array.from(multiplayerDice.values())
       .filter((die) => !localPlayerId || die.ownerId === localPlayerId)
-      .map((die) => ({
-        id: die.id,
-        type: die.diceType,
-        inventoryDieId: die.presentation?.inventoryDieId,
-        displayName: die.presentation?.displayName,
-        setId: die.presentation?.setId,
-        rarity: die.presentation?.rarity,
-      }))
+      .map(toTableDie)
   }, [localPlayerId, multiplayerDice])
   const inspectedInventoryDie = inspectedInventoryDieId
     ? inventoryDiceMap.get(inspectedInventoryDieId)
@@ -645,16 +610,16 @@ function SceneContent({ onReady }: SceneProps) {
 
   // Hiding the HUD is a structural state, not an animation preference. Closing
   // transient chrome prevents reduced-motion users from retaining controls
-  // that are visually supposed to collapse to the permanent eye button.
+  // that are visually supposed to collapse to the total and the eye button.
   useEffect(() => {
     if (isUIVisible) return
     setIsDiceManagerOpen(false)
     setIsHistoryOpen(false)
-    setIsSavedRollsOpen(false)
+    setRollSurface(null)
     setIsInventoryOpen(false)
     setIsSettingsOpen(false)
     setIsShopOpen(false)
-    setIsPlayerPanelOpen(false)
+    setRoomAction(null)
     setInspectedInventoryDieId(null)
     railBeforeOverlayRef.current = false
   }, [isUIVisible])
@@ -675,7 +640,8 @@ function SceneContent({ onReady }: SceneProps) {
     isSettingsOpen ||
     isInventoryOpen ||
     isHistoryOpen ||
-    isSavedRollsOpen ||
+    rollSurface !== null ||
+    roomAction !== null ||
     inspectedInventoryDieId !== null
 
   // Auto-close the dice toolbar rail while an overlay owns the screen, and
@@ -762,7 +728,9 @@ function SceneContent({ onReady }: SceneProps) {
       <TableHud
         isUIVisible={isUIVisible}
         isOverlayOpen={isOverlayOpen}
-        isMobile={isMobile}
+        // A phone on its side is wider than the mobile breakpoint, and must
+        // still be able to switch this off.
+        hasMotion={isMobile || coarsePointer}
         motionMode={motionMode}
         showShop={showShop}
         isDiceManagerOpen={isDiceManagerOpen}
@@ -770,9 +738,9 @@ function SceneContent({ onReady }: SceneProps) {
         canRoll={tableDice.length > 0}
         onToggleUIVisibility={toggleUIVisibility}
         onOpenDiceManager={() => setIsDiceManagerOpen(!isDiceManagerOpen)}
-        onOpenSavedRolls={() => setIsSavedRollsOpen(true)}
+        onOpenSavedRolls={() => setRollSurface('library')}
         onOpenHistory={() => setIsHistoryOpen(true)}
-        onOpenPlayerPanel={() => setIsPlayerPanelOpen(!isPlayerPanelOpen)}
+        onRoomAction={setRoomAction}
         onOpenSettings={() => setIsSettingsOpen(true)}
         onOpenShop={() => setIsShopOpen(true)}
         onRotateView={() => useUIStore.getState().rotateViewCW()}
@@ -781,19 +749,22 @@ function SceneContent({ onReady }: SceneProps) {
         // `onClick`, which would otherwise hand the click event in as the
         // saved-roll name (#244). A HUD roll is anonymous by definition.
         onRoll={() => activeBackend.roll()}
+        onStartRoll={() => setRollSurface('new')}
         onAddDice={handleAddDice}
         onClearAllDice={activeBackend.clearAll}
         onOpenInventory={() => {
           setIsInventoryOpen(true)
           setIsDiceManagerOpen(false)
         }}
-      />
+      >
+        <ResultDisplay tableDice={tableDice} onEdit={setRollSurface} railOpen={isDiceManagerOpen} totalOnly={!isUIVisible}>
+          {isMultiplayer && <RoomNotices />}
+          <RoomMotionHint />
+        </ResultDisplay>
+      </TableHud>
 
       {isUIVisible && (
         <>
-          {/* Result Display - subscribes to store */}
-          <ResultDisplay />
-
           <RenderLodDebugOverlay
             isVisible={showRenderLodDebug}
             deviceTier={renderDeviceTier}
@@ -807,8 +778,9 @@ function SceneContent({ onReady }: SceneProps) {
           />
 
           <SavedRollsPanel
-            isOpen={isSavedRollsOpen}
-            onClose={() => setIsSavedRollsOpen(false)}
+            isOpen={rollSurface !== null}
+            result={rollSurface && rollSurface !== 'library' ? rollSurface : undefined}
+            onClose={() => setRollSurface(null)}
             tableDice={tableDice}
           />
 
@@ -851,14 +823,16 @@ function SceneContent({ onReady }: SceneProps) {
             />
           )}
 
-          {/* Players / room controls are also available from the solo table. */}
-          <PlayerPanel isOpen={isPlayerPanelOpen} />
-          {isMultiplayer && (
-            <>
-              <RoomNotices />
-              <RoomMotionHint />
-            </>
-          )}
+          <SoloRoomControls
+            active={roomAction === 'rooms'}
+            onClose={() => setRoomAction(null)}
+          />
+          <PlayerPanel
+            isOpen={roomAction === 'players' || roomAction === 'invite'}
+            view={roomAction === 'invite' ? 'invite' : 'players'}
+            onClose={() => setRoomAction(null)}
+            onLeave={onLeaveRoom}
+          />
         </>
       )}
     </>
@@ -872,309 +846,4 @@ function SceneContent({ onReady }: SceneProps) {
  * (WASM worker room) and MultiplayerRoom (network room) each supply their own
  * room backend before mounting Scene.
  */
-function Scene({ onReady }: SceneProps) {
-  return <SceneContent onReady={onReady} />
-}
-
-/**
- * Shared chip container styles for dice result display
- */
-const CHIP_STYLES = {
-  solid: {
-    backgroundColor: 'rgba(0, 0, 0, 0.7)',
-    border: '1px solid rgba(249, 135, 151, 0.3)',
-  },
-  muted: {
-    backgroundColor: 'rgba(0, 0, 0, 0.5)',
-    border: '1px solid rgba(249, 135, 151, 0.2)',
-  },
-} as const
-
-/**
- * Reusable chip component for displaying individual die results, rolling state, or bonuses
- */
-function DiceChip({ label, children, variant = 'solid', className = '', testId, dropped }: {
-  label: string
-  children: React.ReactNode
-  variant?: 'solid' | 'muted'
-  className?: string
-  testId?: string
-  /** Marks a die excluded by keep/drop, so a browser test can read the split. */
-  dropped?: boolean
-}) {
-  return (
-    <div
-      className={`flex flex-col items-center gap-1 ${className}`}
-      data-testid={testId}
-      data-dropped={dropped === undefined ? undefined : String(dropped)}
-    >
-      <span className="max-w-20 truncate text-[8px] text-gray-400 uppercase font-semibold" title={label}>
-        {label}
-      </span>
-      <div
-        className="backdrop-blur-sm px-3 py-1.5 rounded min-w-[40px] flex items-center justify-center"
-        style={CHIP_STYLES[variant]}
-      >
-        {children}
-      </div>
-    </div>
-  )
-}
-
-/**
- * Unified result display component
- * Shows sum of all settled dice, individual dice chips, and "?" for rolling dice
- */
-function ResultDisplay() {
-  const settledDice = useDiceStore((s) => s.settledDice)
-  const rollingDice = useDiceStore((s) => s.rollingDice)
-  const activeSavedRoll = useDiceStore((s) => s.activeSavedRoll)
-  const rollNotice = useDiceStore((s) => s.rollNotice)
-
-  // Per-player filtering (multiplayer only)
-  const selectedPlayerId = useMultiplayerStore((s) => s.selectedPlayerId)
-  const multiplayerDice = useMultiplayerStore((s) => s.dice)
-  const isMultiplayerMode = useMultiplayerStore((s) => s.localPlayerId) !== null
-  const isFilterActive = isMultiplayerMode && selectedPlayerId !== null
-
-  const isOwnedBySelectedPlayer = useCallback(
-    (dieId: string): boolean => {
-      const mpDie = multiplayerDice.get(dieId)
-      return mpDie !== undefined && mpDie.ownerId === selectedPlayerId
-    },
-    [multiplayerDice, selectedPlayerId],
-  )
-
-  const filteredSettledDice = useMemo(() => {
-    if (!isFilterActive) return settledDice
-    const filtered = new Map<string, DieSettledState>()
-    for (const [id, die] of settledDice) {
-      if (isOwnedBySelectedPlayer(id)) filtered.set(id, die)
-    }
-    return filtered
-  }, [settledDice, isFilterActive, isOwnedBySelectedPlayer])
-
-  const filteredRollingDice = useMemo(() => {
-    if (!isFilterActive) return rollingDice
-    const filtered = new Set<string>()
-    for (const id of rollingDice) {
-      if (isOwnedBySelectedPlayer(id)) filtered.add(id)
-    }
-    return filtered
-  }, [rollingDice, isFilterActive, isOwnedBySelectedPlayer])
-
-  const prevSumRef = useRef<number | null>(null)
-  const [shouldAnimate, setShouldAnimate] = useState(false)
-
-  const settledArray = Array.from(filteredSettledDice.values())
-  const rawSum = settledArray.reduce((acc, d) => acc + d.value, 0)
-  const isAnyRolling = filteredRollingDice.size > 0
-  const hasSettled = settledArray.length > 0
-
-  // A percentile pair reads as ONE d100 result, so it renders as one chip.
-  const resultGroups = groupPercentileResults(settledArray)
-
-  // Advanced mechanics (keep/drop, exploding, reroll, clamps, successes) are
-  // scored from the saved roll's plan; without one this is the plain sum.
-  const plan = activeSavedRoll?.plan
-  const aggregate = useMemo(
-    () => (plan ? aggregateSavedRollPlan(plan, facesFromSettled(filteredSettledDice)) : null),
-    [plan, filteredSettledDice],
-  )
-
-  const flatBonus = activeSavedRoll?.flatBonus ?? 0
-  let grandTotal: number
-  if (aggregate) {
-    // Dice outside the plan — another player's, or ones dropped on the table by
-    // hand — keep contributing their face, as the HUD has always done. The plan
-    // combines its OWN percentile pairs, so the correction applies only to
-    // these; correcting a planned pair again would double-count it.
-    const unplanned = settledArray.filter((d) => !aggregate.dice.has(d.diceId))
-    grandTotal = aggregate.total
-      + unplanned.reduce((acc, d) => acc + d.value, 0)
-      + percentileSumCorrection(unplanned)
-  } else {
-    // Percentile (d100) pairs read `tens + ones`, except `00 + 0` which is 100.
-    // The room total stays a plain face sum by design, so the correction is
-    // applied here, client-side. Both are read off the dice's own presentation
-    // blocks, so a table edit, a remote player's roll or a post-refresh view all
-    // stay correct (see src/lib/percentileRolls.ts).
-    const perDieBonusTotal = activeSavedRoll
-      ? settledArray.reduce((acc, d) => acc + (activeSavedRoll.perDieBonuses.get(d.diceId) ?? 0), 0)
-      : 0
-    grandTotal = rawSum + percentileSumCorrection(settledArray) + perDieBonusTotal + flatBonus
-  }
-
-  const droppedCount = aggregate?.droppedCount ?? 0
-  const isSuccessCounting = aggregate?.isSuccessCounting ?? false
-
-  // Animate sum changes
-  useEffect(() => {
-    if (prevSumRef.current !== null && prevSumRef.current !== grandTotal) {
-      setShouldAnimate(true)
-      const timer = setTimeout(() => setShouldAnimate(false), 500)
-      return () => clearTimeout(timer)
-    }
-    prevSumRef.current = grandTotal
-  }, [grandTotal])
-
-  if (!hasSettled && !isAnyRolling) return null
-
-  const rollingDiceOnTable = Array.from(multiplayerDice.values())
-    .filter((die) => filteredRollingDice.has(die.id))
-
-  return (
-    <div
-      // Reserve the existing top inset inside the scrollport: overflow-x-auto
-      // also clips y, and the total bounces above its resting line box.
-      className="absolute top-0 left-0 right-0 text-white z-20 flex items-start justify-center gap-4 overflow-x-auto pointer-events-none px-4 pt-8"
-      style={{
-        maxHeight: 'calc(40vh + 2rem)',
-        scrollbarWidth: 'thin',
-        scrollbarColor: 'rgba(249, 135, 151, 0.5) transparent'
-      }}
-    >
-      <div className="flex flex-col items-center gap-2">
-        {/* Roll name (if saved roll active) */}
-        {activeSavedRoll && (
-          <div className="text-xs font-semibold uppercase tracking-wider" style={{
-            color: 'var(--color-text-secondary, rgba(255,255,255,0.6))',
-          }}>
-            {activeSavedRoll.name}
-          </div>
-        )}
-
-        {/* Grand total */}
-        <div className={`flex flex-col items-center gap-1 transition-transform ${shouldAnimate ? 'animate-bounce' : ''}`}>
-          <div data-testid="roll-grand-total" className="text-5xl font-bold" style={{
-            color: 'var(--color-accent)',
-            textShadow: '0 0 15px rgba(249, 135, 151, 0.5)'
-          }}>
-            {isAnyRolling ? '?' : grandTotal}
-          </div>
-        </div>
-
-        {/* What the big number means, when it is not a plain sum */}
-        {isSuccessCounting && !isAnyRolling && (
-          <div className="text-[10px] uppercase tracking-wider" style={{ color: 'var(--color-text-muted, rgba(255,255,255,0.5))' }}>
-            {Math.abs(grandTotal) === 1 ? 'success' : 'successes'}
-          </div>
-        )}
-        {droppedCount > 0 && !isAnyRolling && (
-          <div data-testid="roll-dropped-hint" className="text-[10px] uppercase tracking-wider" style={{ color: 'var(--color-text-muted, rgba(255,255,255,0.5))' }}>
-            {droppedCount} dropped
-          </div>
-        )}
-
-        {/* Individual dice chips + flat bonus */}
-        <div className="flex gap-2 justify-center flex-wrap">
-          {/* Settled dice. A percentile pair shows as ONE combined d100 chip.
-              A die dropped by keep/drop is dimmed and struck through rather
-              than hidden — the player rolled it and needs to see what it was,
-              but it must not read as part of the total. */}
-          {resultGroups.map((group) => {
-            if (group.kind === 'percentile') {
-              const { tens, ones, value } = group
-              // Both halves belong to one plan group, so either reports the
-              // pair's kept state; the bonus rides on the ones die (the tens
-              // half is anonymous scaffolding — see `bonusMemberId`).
-              const scoredPair = aggregate?.dice.get(ones.diceId)
-              const isPairDropped = scoredPair !== undefined && !scoredPair.kept
-              const bonusStr = formatBonus(
-                scoredPair
-                  ? scoredPair.bonus
-                  : (activeSavedRoll?.perDieBonuses.get(tens.diceId) ?? 0)
-                    + (activeSavedRoll?.perDieBonuses.get(ones.diceId) ?? 0),
-              )
-              return (
-                <DiceChip
-                  key={`d100-${tens.diceId}`}
-                  label={isPairDropped ? 'D100 (dropped)' : 'D100'}
-                  variant={isPairDropped ? 'muted' : 'solid'}
-                  className={isPairDropped ? 'opacity-60' : ''}
-                  testId="result-die-chip"
-                  dropped={scoredPair ? isPairDropped : undefined}
-                >
-                  <span className={`text-lg font-bold ${isPairDropped ? 'line-through' : ''}`}>
-                    {value}
-                  </span>
-                  {bonusStr && !isPairDropped && (
-                    <span className="text-sm font-semibold ml-0.5" style={{ color: 'var(--color-accent)' }}>
-                      {bonusStr}
-                    </span>
-                  )}
-                </DiceChip>
-              )
-            }
-
-            const die = group.die
-            const scored = aggregate?.dice.get(die.diceId)
-            const isDropped = scored !== undefined && !scored.kept
-            const bonusStr = formatBonus(
-              scored ? scored.bonus : activeSavedRoll?.perDieBonuses.get(die.diceId) ?? 0,
-            )
-            return (
-              <DiceChip
-                key={die.diceId}
-                label={isDropped ? `${getResultDieLabel(die)} (dropped)` : getResultDieLabel(die)}
-                variant={isDropped ? 'muted' : 'solid'}
-                className={isDropped ? 'opacity-60' : ''}
-                testId="result-die-chip"
-                dropped={scored ? isDropped : undefined}
-              >
-                <span className={`text-lg font-bold ${isDropped ? 'line-through' : ''}`}>{die.value}</span>
-                {bonusStr && !isDropped && (
-                  <span className="text-sm font-semibold ml-0.5" style={{ color: 'var(--color-accent)' }}>
-                    {bonusStr}
-                  </span>
-                )}
-              </DiceChip>
-            )
-          })}
-          {/* Rolling dice */}
-          {rollingDiceOnTable.map((die) => (
-            <DiceChip key={`rolling-${die.id}`} label={getRollingDieLabel(die)} variant="muted" className="animate-pulse">
-              <span className="text-lg font-bold">?</span>
-            </DiceChip>
-          ))}
-          {/* Flat bonus chip. Success counting ignores the flat bonus
-              (see SavedRoll.flatBonus), so showing it would be a lie. */}
-          {activeSavedRoll && flatBonus !== 0 && !isSuccessCounting && !isAnyRolling && (
-            <DiceChip label="Bonus">
-              <span className="text-lg font-bold" style={{ color: 'var(--color-accent)' }}>
-                {formatBonus(flatBonus)}
-              </span>
-            </DiceChip>
-          )}
-        </div>
-
-        {/* Follow-up waves run after the saved-rolls panel closed, so this is
-            the only place they can report a budget or failure. */}
-        {rollNotice && (
-          <div
-            role="status"
-            data-testid="roll-notice"
-            className="max-w-xs text-center text-[11px] px-3 py-1.5 rounded-lg pointer-events-auto"
-            style={{
-              backgroundColor: 'rgba(0, 0, 0, 0.6)',
-              border: '1px solid rgba(249, 135, 151, 0.3)',
-              color: 'var(--color-text-secondary, rgba(255,255,255,0.75))',
-            }}
-          >
-            {rollNotice}
-          </div>
-        )}
-      </div>
-    </div>
-  )
-}
-
-function getResultDieLabel(die: DieSettledState) {
-  return dieChipLabel(die.type, die.presentation)
-}
-
-function getRollingDieLabel(die: MultiplayerDieState) {
-  return dieChipLabel(die.diceType, die.presentation)
-}
-
-export default Scene
+export default SceneContent

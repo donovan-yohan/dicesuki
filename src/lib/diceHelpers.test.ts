@@ -1,3 +1,4 @@
+import { addGroup, aggregateSavedRollPlan, createSavedRollPlan } from './savedRollPlan'
 import { describe, expect, it } from 'vitest'
 import {
   calculateDiceEntryRange,
@@ -442,12 +443,15 @@ describe('calculateDiceEntryRange', () => {
     expect(calculateDiceEntryRange(entry)).toEqual({ min: 1, max: 6 })
   })
 
-  it('collapses to a point when a minimum clamp exceeds the die maximum', () => {
-    // Arrange
-    const entry = makeEntry({ type: 'd6', quantity: 1, minimum: 99 })
+  it('previews what a minimum above the highest face really scores', () => {
+    // Saved rolls could hold a d10 minimum of 10 while the table reads that die 0-9.
+    const entry = makeEntry({ type: 'd10', quantity: 1, minimum: 10 })
+    const roll = { id: 'r', name: '', createdAt: 0, flatBonus: 0, dice: [entry] }
+    const plan = createSavedRollPlan(roll)
+    addGroup(plan, entry.id, 'die')
 
-    // Act / Assert
-    expect(calculateDiceEntryRange(entry)).toEqual({ min: 6, max: 6 })
+    expect(calculateDiceEntryRange(entry)).toEqual({ min: 10, max: 10 })
+    for (const face of [0, 5, 9]) expect(aggregateSavedRollPlan(plan, new Map([['die', face]])).total).toBe(10)
   })
 
   it('flags an exploding entry as open-ended with the no-explosion upper bound', () => {

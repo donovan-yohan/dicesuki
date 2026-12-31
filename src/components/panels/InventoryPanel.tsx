@@ -9,6 +9,7 @@ import type { ReactNode } from 'react'
 import { useInventoryStore } from '../../store/useInventoryStore'
 import { useMultiplayerStore } from '../../store/useMultiplayerStore'
 import { getRarityColor } from '../../lib/rarityColor'
+import { RarityLabel } from '../icons/RarityLabel'
 import { INVENTORY_DICE_SHAPES, type DiceShape } from '../../types/diceShape'
 import type { DieRarity, InventoryDie } from '../../types/inventory'
 import { useTheme } from '../../contexts/ThemeContext'
@@ -202,76 +203,32 @@ export function InventoryPanel({
 
   return (
     <BottomSheet isOpen={isOpen} onClose={onClose} title="Dice Collection">
-      <div
-        className="space-y-5 pb-52 md:pb-0"
-        style={{
-          color: currentTheme.tokens.colors.text.primary,
-        }}
-      >
-        <header className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
-          <div>
-            <h2
-              className="text-2xl font-bold"
-              style={{ color: currentTheme.tokens.colors.accent }}
-            >
-              Dice Collection
-            </h2>
-            <p className="mt-1 text-sm" style={{ color: currentTheme.tokens.colors.text.secondary }}>
-              {dice.length} {dice.length === 1 ? 'owned die' : 'owned dice'} · {filteredDice.length} matching
-            </p>
-          </div>
-
+      <div className="space-y-5 pb-52 md:pb-0">
+        <header className="flex flex-wrap items-center justify-between gap-3">
+          <p className="text-sm text-theme-text-secondary">
+            {dice.length} {dice.length === 1 ? 'owned die' : 'owned dice'} · {filteredDice.length} matching
+          </p>
           <div className="flex flex-wrap items-center gap-2">
             {hasDevDice && (
-              <button
-                type="button"
-                onClick={handleRemoveDevDice}
-                className="h-9 rounded-md px-3 text-xs font-semibold transition-colors"
-                style={{
-                  backgroundColor: '#dc2626',
-                  color: '#ffffff',
-                }}
-              >
+              <button type="button" onClick={handleRemoveDevDice} className="ds-button ds-compact">
                 Remove Dev Dice ({devDice.length})
               </button>
             )}
             {hasActiveFilters && (
-              <button
-                type="button"
-                onClick={clearFilters}
-                className="h-9 rounded-md px-3 text-xs font-semibold transition-colors"
-                style={{
-                  backgroundColor: currentTheme.tokens.colors.surface,
-                  color: currentTheme.tokens.colors.text.secondary,
-                  border: `1px solid ${currentTheme.tokens.colors.text.muted}`,
-                }}
-              >
-                Clear Filters
-              </button>
+              <button type="button" onClick={clearFilters} className="ds-button ds-compact">Clear Filters</button>
             )}
           </div>
         </header>
 
-        <div
-          className="grid gap-3 rounded-lg p-3 md:grid-cols-[minmax(220px,1fr)_minmax(140px,0.6fr)_minmax(140px,0.6fr)]"
-          style={{
-            backgroundColor: 'rgba(0, 0, 0, 0.18)',
-            border: `1px solid ${currentTheme.tokens.colors.text.muted}`,
-          }}
-        >
-          <label className="flex flex-col gap-1 text-xs font-semibold uppercase tracking-normal">
-            <span style={{ color: currentTheme.tokens.colors.text.secondary }}>Search</span>
+        <div className="ds-menus">
+          <label className="col-span-full">
+            <span className="ds-label">Search</span>
             <input
               type="text"
               placeholder="Name, set, tag, or id"
               value={searchQuery}
               onChange={(event) => setSearchQuery(event.target.value)}
-              className="h-10 rounded-md px-3 text-sm outline-none"
-              style={{
-                backgroundColor: currentTheme.tokens.colors.surface,
-                color: currentTheme.tokens.colors.text.primary,
-                border: `1px solid ${currentTheme.tokens.colors.text.muted}`,
-              }}
+              className="ds-field"
             />
           </label>
 
@@ -279,7 +236,6 @@ export function InventoryPanel({
             label="Shape"
             value={shapeFilter}
             onChange={(value) => setShapeFilter(value as 'all' | DiceShape)}
-            theme={currentTheme}
             ariaLabel="Filter by shape"
           >
             <option value="all">All Shapes</option>
@@ -292,7 +248,6 @@ export function InventoryPanel({
             label="Rarity"
             value={rarityFilter}
             onChange={(value) => setRarityFilter(value as 'all' | DieRarity)}
-            theme={currentTheme}
             ariaLabel="Filter by rarity"
           >
             <option value="all">All Rarities</option>
@@ -305,7 +260,6 @@ export function InventoryPanel({
             label="Set"
             value={setFilter}
             onChange={setSetFilter}
-            theme={currentTheme}
             ariaLabel="Filter by set"
           >
             <option value="all">All Sets</option>
@@ -318,7 +272,6 @@ export function InventoryPanel({
             label="Tag"
             value={tagFilter}
             onChange={setTagFilter}
-            theme={currentTheme}
             ariaLabel="Filter by tag"
           >
             <option value="all">All Tags</option>
@@ -331,7 +284,6 @@ export function InventoryPanel({
             label="Sort"
             value={sortBy}
             onChange={(value) => setSortBy(value as SortOption)}
-            theme={currentTheme}
             ariaLabel="Sort dice"
           >
             <option value="date">Newest</option>
@@ -348,21 +300,18 @@ export function InventoryPanel({
             count={dice.length}
             active={statusFilter === 'all'}
             onClick={() => setStatusFilter('all')}
-            theme={currentTheme}
           />
           <StatusButton
             label="Favorites"
             count={favoriteCount}
             active={statusFilter === 'favorites'}
             onClick={() => setStatusFilter('favorites')}
-            theme={currentTheme}
           />
           <StatusButton
             label="Recent"
             count={recentCount}
             active={statusFilter === 'recent'}
             onClick={() => setStatusFilter('recent')}
-            theme={currentTheme}
           />
         </div>
 
@@ -370,28 +319,23 @@ export function InventoryPanel({
           <EmptyState
             title="Loading Dice"
             description="Restoring your dice collection."
-            theme={currentTheme}
           />
         ) : dice.length === 0 ? (
           <EmptyState
             title="No Dice Yet"
             description="Your dice collection will appear here after you acquire dice."
-            theme={currentTheme}
           />
         ) : filteredDice.length === 0 ? (
           <EmptyState
             title="No Matching Dice"
             description="Adjust filters or search to find another die."
-            theme={currentTheme}
-            action={hasActiveFilters ? <button type="button" onClick={clearFilters} className="mt-4 rounded-md px-4 py-2 text-sm font-semibold" style={{ backgroundColor: currentTheme.tokens.colors.accent, color: currentTheme.tokens.colors.onAccent }}>Clear Filters</button> : null}
+            action={hasActiveFilters ? <button type="button" onClick={clearFilters} className="ds-button ds-primary mt-4">Clear Filters</button> : null}
           />
         ) : (
           <section className="space-y-4" aria-label="Inventory dice grid">
-            <div className="flex items-center justify-between gap-3">
-              <p className="text-sm" style={{ color: currentTheme.tokens.colors.text.secondary }}>
-                Showing {visibleDice.length} of {filteredDice.length} dice
-              </p>
-            </div>
+            <p className="text-sm text-theme-text-secondary">
+              Showing {visibleDice.length} of {filteredDice.length} dice
+            </p>
 
             <div ref={previewHostRef} className="relative">
               {proceduralPreviewDice.length > 0 && (
@@ -432,12 +376,7 @@ export function InventoryPanel({
                 <button
                   type="button"
                   onClick={() => setVisibleCount(count => count + VISIBLE_DICE_BATCH_SIZE)}
-                  className="rounded-md px-5 py-2 text-sm font-semibold transition-colors"
-                  style={{
-                    backgroundColor: currentTheme.tokens.colors.surface,
-                    color: currentTheme.tokens.colors.text.primary,
-                    border: `1px solid ${currentTheme.tokens.colors.text.muted}`,
-                  }}
+                  className="ds-button"
                 >
                   Show {Math.min(VISIBLE_DICE_BATCH_SIZE, filteredDice.length - visibleDice.length)} More
                 </button>
@@ -467,26 +406,15 @@ interface FilterSelectProps {
   label: string
   value: string
   onChange: (value: string) => void
-  theme: Theme
   ariaLabel: string
   children: ReactNode
 }
 
-function FilterSelect({ label, value, onChange, theme, ariaLabel, children }: FilterSelectProps) {
+function FilterSelect({ label, value, onChange, ariaLabel, children }: FilterSelectProps) {
   return (
-    <label className="flex flex-col gap-1 text-xs font-semibold uppercase tracking-normal">
-      <span style={{ color: theme.tokens.colors.text.secondary }}>{label}</span>
-      <select
-        aria-label={ariaLabel}
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
-        className="h-10 rounded-md px-3 text-sm outline-none"
-        style={{
-          backgroundColor: theme.tokens.colors.surface,
-          color: theme.tokens.colors.text.primary,
-          border: `1px solid ${theme.tokens.colors.text.muted}`,
-        }}
-      >
+    <label className="min-w-0">
+      <span className="ds-label">{label}</span>
+      <select aria-label={ariaLabel} value={value} onChange={(event) => onChange(event.target.value)} className="ds-field">
         {children}
       </select>
     </label>
@@ -498,24 +426,13 @@ interface StatusButtonProps {
   count: number
   active: boolean
   onClick: () => void
-  theme: Theme
 }
 
-function StatusButton({ label, count, active, onClick, theme }: StatusButtonProps) {
+function StatusButton({ label, count, active, onClick }: StatusButtonProps) {
   return (
-    <button
-      type="button"
-      role="tab"
-      aria-selected={active}
-      onClick={onClick}
-      className="h-9 shrink-0 rounded-md px-3 text-sm font-semibold transition-colors"
-      style={{
-        backgroundColor: active ? theme.tokens.colors.accent : theme.tokens.colors.surface,
-        color: active ? theme.tokens.colors.onAccent : theme.tokens.colors.text.secondary,
-        border: `1px solid ${active ? theme.tokens.colors.accent : theme.tokens.colors.text.muted}`,
-      }}
-    >
-      {label} <span className="opacity-70">({count})</span>
+    <button type="button" role="tab" aria-selected={active} onClick={onClick}
+      className={`ds-button shrink-0 ${active ? 'ds-light' : ''}`}>
+      {label} <span>({count})</span>
     </button>
   )
 }
@@ -544,26 +461,14 @@ const InventoryDieCard = memo(function InventoryDieCard({
   const rarityColor = getRarityColor(die.rarity, theme)
 
   return (
-    <article
-      className="group relative scroll-mb-56 overflow-hidden rounded-lg md:scroll-mb-0"
-      style={{
-        backgroundColor: theme.tokens.colors.surface,
-        border: `1px solid ${rarityColor}`,
-      }}
-    >
+    <article className="ds-panel overflow-hidden scroll-mb-56 md:scroll-mb-0" style={{ borderColor: rarityColor }}>
       <button
         type="button"
         onClick={onSelect}
         className="block w-full scroll-mb-56 p-3 text-left md:scroll-mb-0"
         aria-label={`Inspect ${die.name}`}
       >
-        <div
-          className="relative aspect-square w-full overflow-hidden rounded-md"
-          style={{
-            backgroundColor: 'rgba(0, 0, 0, 0.28)',
-            border: `1px solid ${rarityColor}`,
-          }}
-        >
+        <div className="relative aspect-square w-full overflow-hidden rounded-md bg-theme-bg">
           {die.customAsset?.thumbnailUrl ? (
             <img
               src={die.customAsset.thumbnailUrl}
@@ -584,68 +489,27 @@ const InventoryDieCard = memo(function InventoryDieCard({
             />
           )}
           <div className="absolute left-2 top-2 z-20 flex gap-1">
-            {die.isFavorite && <Badge label="Fav" theme={theme} />}
-            {die.isLocked && <Badge label="Lock" theme={theme} />}
+            {die.isFavorite && <span className="ds-chip">Fav</span>}
+            {die.isLocked && <span className="ds-chip">Lock</span>}
           </div>
-          {die.isDev && (
-            <div className="absolute right-2 top-2 z-20">
-              <Badge label="DEV" theme={theme} tone="danger" />
-            </div>
-          )}
-          {(liveCopyCount > 1 || showRecentFirstCopy) && (
-            <div
-              className="absolute z-20 flex flex-col items-end"
-              style={{
-                right: `calc(${theme.tokens.spacing.unit} * 2)`,
-                top: `calc(${theme.tokens.spacing.unit} * 2)`,
-                gap: theme.tokens.spacing.unit,
-              }}
-            >
-              {liveCopyCount > 1 && (
-                <ServerCopyBadge
-                  label={`×${liveCopyCount}`}
-                  ariaLabel={`${liveCopyCount} live copies`}
-                  theme={theme}
-                />
-              )}
-              {showRecentFirstCopy && (
-                <ServerCopyBadge
-                  label="New first"
-                  ariaLabel="New first copy"
-                  theme={theme}
-                  accent
-                />
-              )}
-            </div>
-          )}
+          <div className="absolute right-2 top-2 z-20 flex flex-col items-end gap-1">
+            {die.isDev && <span className="ds-chip">DEV</span>}
+            {liveCopyCount > 1 && <span className="ds-chip" aria-label={`${liveCopyCount} live copies`}>×{liveCopyCount}</span>}
+            {showRecentFirstCopy && <span className="ds-chip bg-theme-accent text-theme-on-accent" aria-label="New first copy">New first</span>}
+          </div>
         </div>
 
         <div className="mt-3 min-h-[86px]">
-          <div className="truncate text-sm font-semibold" style={{ color: theme.tokens.colors.text.primary }}>
-            {die.name}
-          </div>
-          <div className="mt-1 flex flex-wrap items-center gap-1 text-xs" style={{ color: theme.tokens.colors.text.secondary }}>
+          <div className="truncate text-sm font-bold">{die.name}</div>
+          <div className="mt-1 flex flex-wrap items-center gap-1 text-xs text-theme-text-secondary">
             <span>{die.type.toUpperCase()}</span>
             <span aria-hidden="true">·</span>
-            <span style={{ color: rarityColor }}>{capitalize(die.rarity)}</span>
+            <RarityLabel rarity={die.rarity} color={rarityColor} />
           </div>
-          <div className="mt-1 truncate text-xs" style={{ color: theme.tokens.colors.text.muted }}>
-            {die.setId}
-          </div>
+          <div className="mt-1 truncate text-xs text-theme-text-muted">{die.setId}</div>
           {die.tags && die.tags.length > 0 && (
             <div className="mt-2 flex min-h-[20px] flex-wrap gap-1">
-              {die.tags.slice(0, 2).map(tag => (
-                <span
-                  key={tag}
-                  className="rounded px-1.5 py-0.5 text-[10px]"
-                  style={{
-                    backgroundColor: 'rgba(255, 255, 255, 0.08)',
-                    color: theme.tokens.colors.text.secondary,
-                  }}
-                >
-                  {tag}
-                </span>
-              ))}
+              {die.tags.slice(0, 2).map(tag => <span key={tag} className="ds-chip">{tag}</span>)}
             </div>
           )}
         </div>
@@ -657,13 +521,7 @@ const InventoryDieCard = memo(function InventoryDieCard({
             type="button"
             onClick={isOnTable ? undefined : onSpawn}
             disabled={isOnTable}
-            className="h-9 w-full rounded-md text-sm font-semibold transition-colors"
-            style={{
-              backgroundColor: isOnTable ? theme.tokens.colors.surface : theme.tokens.colors.accent,
-              color: isOnTable ? theme.tokens.colors.text.muted : theme.tokens.colors.onAccent,
-              cursor: isOnTable ? 'not-allowed' : 'pointer',
-              opacity: isOnTable ? 0.6 : 1,
-            }}
+            className={`ds-button w-full ${isOnTable ? '' : 'ds-primary'}`}
             aria-label={isOnTable ? `${die.name} is on the table` : `Add ${die.name} to table`}
           >
             {isOnTable ? 'Added' : 'Add'}
@@ -674,86 +532,17 @@ const InventoryDieCard = memo(function InventoryDieCard({
   )
 })
 
-function Badge({
-  label,
-  theme,
-  tone = 'default',
-}: {
-  label: string
-  theme: Theme
-  tone?: 'default' | 'danger'
-}) {
-  return (
-    <span
-      className="rounded px-1.5 py-0.5 text-[10px] font-bold"
-      style={{
-        backgroundColor: tone === 'danger' ? '#dc2626' : 'rgba(0, 0, 0, 0.62)',
-        color: tone === 'danger' ? '#ffffff' : theme.tokens.colors.text.primary,
-      }}
-    >
-      {label}
-    </span>
-  )
-}
-
-function ServerCopyBadge({
-  label,
-  ariaLabel,
-  theme,
-  accent = false,
-}: {
-  label: string
-  ariaLabel: string
-  theme: Theme
-  accent?: boolean
-}) {
-  return (
-    <span
-      aria-label={ariaLabel}
-      style={{
-        padding: `${theme.tokens.spacing.unit} calc(${theme.tokens.spacing.unit} * 2)`,
-        borderRadius: theme.tokens.effects.borderRadius.sm,
-        backgroundColor: accent
-          ? theme.tokens.colors.accent
-          : theme.tokens.colors.background,
-        color: accent ? theme.tokens.colors.onAccent : theme.tokens.colors.text.primary,
-        fontSize: theme.tokens.typography.fontSize.xs,
-        fontWeight: theme.tokens.typography.fontWeight.bold,
-        border: `1px solid ${
-          accent
-            ? theme.tokens.colors.accent
-            : theme.tokens.colors.text.muted
-        }`,
-      }}
-    >
-      {label}
-    </span>
-  )
-}
-
 interface EmptyStateProps {
   title: string
   description: string
-  theme: Theme
   action?: ReactNode
 }
 
-function EmptyState({ title, description, theme, action }: EmptyStateProps) {
+function EmptyState({ title, description, action }: EmptyStateProps) {
   return (
-    <div
-      className="rounded-lg px-4 py-12 text-center"
-      style={{
-        backgroundColor: 'rgba(0, 0, 0, 0.18)',
-        border: `1px solid ${theme.tokens.colors.text.muted}`,
-        color: theme.tokens.colors.text.secondary,
-      }}
-    >
-      <div className="text-xl font-semibold" style={{ color: theme.tokens.colors.text.primary }}>
-        {title}
-      </div>
-      <p className="mx-auto mt-2 max-w-sm text-sm">
-        {description}
-      </p>
+    <div className="ds-inset px-4 py-12 text-center">
+      <div className="text-xl font-bold">{title}</div>
+      <p className="mx-auto mt-2 max-w-sm text-sm text-theme-text-secondary">{description}</p>
       {action}
     </div>
   )

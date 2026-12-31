@@ -1,3 +1,4 @@
+import type { ArenaRequest } from './arenaPresets'
 import type { DiceShape } from './geometries'
 import type { DicePresentationMetadata, RoomVisibility } from './multiplayerMessages'
 
@@ -34,6 +35,8 @@ export interface PendingRoomSetup {
   /** Arena the dice positions were captured in, or `null` if it was unknown. */
   sourceArena: ArenaFootprint | null
   visibility: RoomVisibility
+  /** Table the host chose, or absent to keep the server's default. */
+  arena?: ArenaRequest
   /** Host-chosen public room name (blank when unlisted / left empty). */
   roomName: string
 }

@@ -477,11 +477,14 @@ pub async fn handle_ws_connection(socket: WebSocket, room: SharedRoom, reporter:
                 }
             }
 
-            ClientMessage::SetArena { aspect } if is_joined => {
+            ClientMessage::SetArena { aspect, area } if is_joined => {
                 let mut room_guard = room.write().await;
-                match room_guard.set_arena(&player_id, aspect) {
+                match room_guard.set_arena(&player_id, aspect, area) {
                     Ok(config) => {
-                        room_guard.broadcast(&ServerMessage::ArenaChanged { config });
+                        // With dice in play the sim loop resizes and broadcasts later.
+                        if let Some(config) = config {
+                            room_guard.broadcast(&ServerMessage::ArenaChanged { config });
+                        }
                         // Moved dice (if any) re-settle via the sim loop; start it if
                         // the resize woke the room.
                         crate::simulation::maybe_start_simulation(

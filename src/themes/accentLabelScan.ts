@@ -35,13 +35,8 @@ export interface AccentLabelViolation {
  */
 const REFERENCES_ACCENT = /--color-accent|accent/i
 
-/**
- * A label colour is acceptable on an accent fill if it resolves to `onAccent`,
- * or to `surface` — `DiceToolbar`'s quick slots deliberately invert to a
- * surface-coloured glyph on an accent chip, which is declared in the manifest
- * as `surface on accent fill` and gated there.
- */
-const ON_ACCENT = /onAccent|--color-on-accent|text-theme-on-accent|surfaceColor|colors\.surface|--color-surface|theme-surface/
+/** The only label colour a theme promises will read on an accent fill. */
+const ON_ACCENT = /onAccent|--color-on-accent|text-theme-on-accent/
 
 /**
  * Split an object-literal body into its top-level `key: value` properties.

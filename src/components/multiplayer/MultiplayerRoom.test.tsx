@@ -71,7 +71,7 @@ describe('MultiplayerRoom join deep-link flow (#78)', () => {
     fireEvent.change(screen.getByPlaceholderText('Display name'), {
       target: { value: 'Sam' },
     })
-    fireEvent.click(screen.getByText('Join'))
+    fireEvent.click(screen.getByRole('button', { name: 'Join room' }))
 
     const notice = await screen.findByTestId('join-preflight-notice')
     expect(notice).toHaveTextContent('This room is no longer available')
@@ -88,7 +88,7 @@ describe('MultiplayerRoom join deep-link flow (#78)', () => {
     fireEvent.change(screen.getByPlaceholderText('Display name'), {
       target: { value: 'Sam' },
     })
-    fireEvent.click(screen.getByText('Join'))
+    fireEvent.click(screen.getByRole('button', { name: 'Join room' }))
 
     const notice = await screen.findByTestId('join-preflight-notice')
     expect(notice).toHaveTextContent("Can't reach the room server")
@@ -101,7 +101,7 @@ describe('MultiplayerRoom join deep-link flow (#78)', () => {
     fireEvent.change(screen.getByPlaceholderText('Display name'), {
       target: { value: '  Pippin  ' },
     })
-    fireEvent.click(screen.getByText('Join'))
+    fireEvent.click(screen.getByRole('button', { name: 'Join room' }))
 
     await waitFor(() => {
       expect(usePlayerIdentityStore.getState().displayName).toBe('Pippin')
@@ -136,7 +136,7 @@ describe('MultiplayerRoom join deep-link flow (#78)', () => {
     renderRoom()
 
     fireEvent.change(screen.getByPlaceholderText('Display name'), { target: { value: 'Sam' } })
-    fireEvent.click(screen.getByText('Join'))
+    fireEvent.click(screen.getByRole('button', { name: 'Join room' }))
 
     await act(async () => {
       await vi.advanceTimersByTimeAsync(COLDSTART_PHASE2_AT_MS - 2_000)
@@ -167,7 +167,7 @@ describe('MultiplayerRoom join deep-link flow (#78)', () => {
     renderRoom()
 
     fireEvent.change(screen.getByPlaceholderText('Display name'), { target: { value: 'Sam' } })
-    fireEvent.click(screen.getByText('Join'))
+    fireEvent.click(screen.getByRole('button', { name: 'Join room' }))
 
     await act(async () => {
       await vi.advanceTimersByTimeAsync(COLDSTART_PHASE2_AT_MS + 25_000)
@@ -191,7 +191,7 @@ describe('MultiplayerRoom join deep-link flow (#78)', () => {
     renderRoom()
 
     fireEvent.change(screen.getByPlaceholderText('Display name'), { target: { value: 'Sam' } })
-    fireEvent.click(screen.getByText('Join'))
+    fireEvent.click(screen.getByRole('button', { name: 'Join room' }))
 
     await act(async () => {
       await vi.advanceTimersByTimeAsync(COLDSTART_PHASE2_AT_MS + 20_000)
@@ -208,7 +208,7 @@ describe('MultiplayerRoom join deep-link flow (#78)', () => {
     const { unmount } = renderRoom()
 
     fireEvent.change(screen.getByPlaceholderText('Display name'), { target: { value: 'Sam' } })
-    fireEvent.click(screen.getByText('Join'))
+    fireEvent.click(screen.getByRole('button', { name: 'Join room' }))
     await act(async () => {
       await vi.advanceTimersByTimeAsync(5_000)
     })
@@ -227,7 +227,7 @@ describe('MultiplayerRoom join deep-link flow (#78)', () => {
     renderRoom()
 
     fireEvent.change(screen.getByPlaceholderText('Display name'), { target: { value: 'Sam' } })
-    fireEvent.click(screen.getByText('Join'))
+    fireEvent.click(screen.getByRole('button', { name: 'Join room' }))
 
     await act(async () => {
       await vi.advanceTimersByTimeAsync(COLDSTART_DEADLINE_MS + 10_000)
@@ -276,7 +276,7 @@ describe('MultiplayerRoom join-phase server errors (#264)', () => {
     renderRoom()
 
     fireEvent.change(screen.getByPlaceholderText('Display name'), { target: { value: 'Sam' } })
-    fireEvent.click(screen.getByText('Join'))
+    fireEvent.click(screen.getByRole('button', { name: 'Join room' }))
 
     await waitFor(() => {
       expect(useMultiplayerStore.getState().lastJoin).toMatchObject({ roomId: 'ROOM42' })

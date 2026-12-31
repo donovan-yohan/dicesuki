@@ -1,11 +1,9 @@
-/**
- * Theme Selector Component
- *
- * Allows users to preview and switch between themes.
- * Shows owned themes and purchaseable themes.
- */
-
+import { Check } from 'lucide-react'
 import { useTheme } from '../contexts/ThemeContext'
+import { getBundledGltfDiceAsset } from '../lib/collectibleCatalog'
+import { STANDARD_DICE_SETS } from '../lib/themeDicePresentation'
+import { DiceIcon } from './icons/DiceIcon'
+import { BottomSheet } from './panels/BottomSheet'
 import { useEconomyAccess } from '../hooks/useEconomyAccess'
 
 interface ThemeSelectorProps {
@@ -46,126 +44,33 @@ export function ThemeSelector({ isOpen, onClose }: ThemeSelectorProps) {
     }
   }
 
-  if (!isOpen) return null
-
+  const choices = availableThemes.filter(theme => ownedThemes.includes(theme.id) || theme.price === 0 || economyAccess)
   return (
-    <>
-      {/* Theme Panel */}
-      {isOpen && (
-        <>
-          {/* Backdrop */}
-          <div className="fixed inset-0 bg-theme-bg/60 z-40" onClick={() => onClose()} />
-
-          {/* Panel Content */}
-          <div
-            className="fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-96 max-h-[80vh] bg-theme-surface rounded-lg shadow-2xl z-50 overflow-y-auto"
-            style={{
-              backgroundColor: 'var(--color-surface)',
-              borderRadius: 'var(--border-radius-lg)',
-              boxShadow: 'var(--shadow-lg)',
-            }}
-          >
-            <div className="p-6">
-              <div className="flex items-center justify-between mb-6">
-                <h2
-                  className="text-theme-text text-xl font-bold"
-                  style={{ color: 'var(--color-text-primary)' }}
-                >
-                  Select Theme
-                </h2>
-                <button
-                  onClick={() => onClose()}
-                  className="text-theme-text-muted hover:text-theme-text text-2xl leading-none"
-                >
-                  ×
-                </button>
+    <BottomSheet isOpen={isOpen} title="Table theme" height="auto" onClose={onClose} onBack={onClose}
+      handleOnlyDrag constrainToViewport desktopClassName="ds-compact-sheet">
+      <div className="grid gap-3">
+        {choices.map(theme => {
+          const selected = currentTheme.id === theme.id
+          const setId = STANDARD_DICE_SETS.find(set => set.themeId === theme.id)?.setId
+          const art = setId && getBundledGltfDiceAsset(`${setId}/d20`)?.thumbnailUrl
+          return (
+            <button key={theme.id} type="button" className="ds-button settings-row theme-choice"
+              aria-pressed={selected} onClick={() => void handleThemeSelect(theme.id)}>
+              {art ? <img src={art} alt="" width={54} height={54} /> : <DiceIcon type="d20" size={46} tone="currentColor" />}
+              <div>
+                <h3>{theme.name}</h3>
+                <small>{theme.description}</small>
+                {canPurchase(theme) && <small>Click to purchase and activate</small>}
               </div>
-
-              {/* Theme List */}
-              <div className="space-y-3">
-                {availableThemes
-                  // An un-flagged player cannot acquire a priced theme, so
-                  // listing it is dead chrome that advertises the storefront.
-                  .filter((theme) => ownedThemes.includes(theme.id) || theme.price === 0 || economyAccess)
-                  .map((theme) => {
-                  const isOwned = ownedThemes.includes(theme.id)
-                  const isCurrent = currentTheme.id === theme.id
-
-                  return (
-                    <button
-                      key={theme.id}
-                      onClick={() => handleThemeSelect(theme.id)}
-                      className="w-full p-4 rounded-md border-2 transition-all text-left"
-                      style={{
-                        borderColor: isCurrent
-                          ? 'var(--color-accent)'
-                          : 'var(--color-secondary)',
-                        backgroundColor: isCurrent
-                          ? 'var(--ui-tint-12)'
-                          : 'var(--color-background)',
-                        borderRadius: 'var(--border-radius-md)',
-                      }}
-                    >
-                      <div className="flex items-start justify-between mb-2">
-                        <div>
-                          <h3
-                            className="text-theme-text font-semibold"
-                            style={{ color: 'var(--color-text-primary)' }}
-                          >
-                            {theme.name}
-                          </h3>
-                          {isCurrent && (
-                            <span
-                              className="text-xs font-medium"
-                              style={{ color: 'var(--color-accent)' }}
-                            >
-                              Active
-                            </span>
-                          )}
-                        </div>
-
-                        {canPurchase(theme) && (
-                          <span
-                            className="font-bold text-sm"
-                            style={{ color: 'var(--color-accent)' }}
-                          >
-                            ${(theme.price / 100).toFixed(2)}
-                          </span>
-                        )}
-
-                        {isOwned && !isCurrent && (
-                          <span
-                            className="text-xs"
-                            style={{ color: 'var(--color-text-secondary)' }}
-                          >
-                            Owned
-                          </span>
-                        )}
-                      </div>
-
-                      <p
-                        className="text-sm"
-                        style={{ color: 'var(--color-text-secondary)' }}
-                      >
-                        {theme.description}
-                      </p>
-
-                      {canPurchase(theme) && (
-                        <div
-                          className="mt-2 text-xs"
-                          style={{ color: 'var(--color-text-muted)' }}
-                        >
-                          Click to purchase and activate
-                        </div>
-                      )}
-                    </button>
-                  )
-                })}
-              </div>
-            </div>
-          </div>
-        </>
-      )}
-    </>
+              {selected ? (
+                <span className="theme-active"><Check size={18} /><span>Active</span></span>
+              ) : canPurchase(theme) ? (
+                <span>${(theme.price / 100).toFixed(2)}</span>
+              ) : ownedThemes.includes(theme.id) && theme.price > 0 ? <span>Owned</span> : null}
+            </button>
+          )
+        })}
+      </div>
+    </BottomSheet>
   )
 }

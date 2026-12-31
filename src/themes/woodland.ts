@@ -1,5 +1,6 @@
 import { critterForestTheme, type Theme } from './tokens'
-import { withWorldSkin } from './worldSkins'
+import { withCosmetic } from './cosmetics'
+import cosmetics from './worldCosmetics.json'
 
 /** The room chooses the environment, never the appearance of another player's dice. */
 export const sunlitGladeTheme: Theme = {
@@ -13,7 +14,7 @@ export const sunlitGladeTheme: Theme = {
     ...critterForestTheme.tokens,
     typography: {
       ...critterForestTheme.tokens.typography,
-      fontFamily: { primary: '"Quicksand", "Segoe UI", sans-serif', mono: 'monospace' },
+      fontFamily: { primary: '"Quicksand", "Segoe UI", sans-serif', display: '"Quicksand", "Segoe UI", sans-serif', mono: 'monospace' },
     },
   },
   environment: {
@@ -36,7 +37,7 @@ export const sunlitGladeTheme: Theme = {
 }
 
 /** A room-scoped lighting study; personal dice materials remain unchanged. */
-export const sunlitGladeCelTheme: Theme = withWorldSkin({
+export const sunlitGladeCelTheme: Theme = withCosmetic({
   ...sunlitGladeTheme,
   id: 'sunlit-glade-cel',
   name: 'Sunlit Glade · Cel',
@@ -55,4 +56,4 @@ export const sunlitGladeCelTheme: Theme = withWorldSkin({
       directional: { color: '#fff0cc', intensity: 2.4, position: [-4, 10, -6] },
     },
   },
-}, 'woodland')
+}, cosmetics.woodland)

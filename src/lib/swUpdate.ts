@@ -70,7 +70,7 @@ export interface SessionSnapshot {
   transport: RoomTransportKind | null
   /** Dice currently on the table. */
   diceOnTable: number
-  /** True while dice are tumbling or a roll cycle / saved-roll wave sequence is open. */
+  /** True while dice are tumbling, or a roll cycle or saved roll is open. */
   rollInFlight: boolean
 }
 
@@ -82,8 +82,9 @@ export interface SessionSnapshot {
  * exactly the case where an instant reload is invisible and correct.
  *
  * Active means, in order:
- * - **Dice in flight.** A roll cycle or saved-roll wave sequence in progress is
- *   never interruptible, in any mode.
+ * - **Dice in flight.** A roll cycle or saved roll in progress is never
+ *   interruptible, in any mode. A saved roll empties the table before it throws,
+ *   so an empty table alone does not mean idle.
  * - **A shared server room.** Multiplayer costs more than local state: the seat,
  *   the reconnect handshake, and the other players watching. Never reload while
  *   connected, connecting, or mid-reconnect (`'error'`).
@@ -112,6 +113,7 @@ export function readSessionSnapshot(): SessionSnapshot {
     rollInFlight:
       rolls.rollingDice.size > 0 ||
       rolls.currentRollCycleDice.size > 0 ||
+      rolls.savedRollExecution !== null ||
       rolls.savedRollWavesPending,
   }
 }

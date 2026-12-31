@@ -151,11 +151,11 @@ export function PullRevealOverlay({
             >
               Outcome revealed
             </p>
-            <h2 id="pull-reveal-title" className="text-2xl font-bold">
+            <h2 id="pull-reveal-title" className="ds-title">
               {isSingle ? 'Your new die' : 'Your 10-pull'}
             </h2>
           </div>
-          <button type="button" className="min-h-11 px-3" onClick={onDone}>
+          <button type="button" className="ds-button" onClick={onDone}>
             Done
           </button>
         </header>
@@ -163,7 +163,7 @@ export function PullRevealOverlay({
         {visibleCount < assembly.items.length && (
           <button
             type="button"
-            className="min-h-11 self-end px-3 text-sm"
+            className="ds-button ds-quiet self-end text-sm"
             onClick={() => setVisibleCount(assembly.items.length)}
           >
             Skip reveal
@@ -215,11 +215,7 @@ export function PullRevealOverlay({
           )}
           <button
             type="button"
-            className="min-h-11 rounded-md px-4 font-bold"
-            style={{
-              backgroundColor: 'var(--color-accent)',
-              color: 'var(--color-on-accent)',
-            }}
+            className="ds-button ds-primary"
             onClick={() => claim(isSingle ? false : newOnly)}
           >
             {isSingle ? 'Add to table' : newOnly ? 'Add new to table' : 'Add all to table'}
@@ -279,7 +275,7 @@ function ResultInspectDialog({
         <button
           ref={closeRef}
           type="button"
-          className="min-h-11 px-3"
+          className="ds-button"
           onClick={onClose}
           aria-label="Close result inspection"
         >
@@ -288,7 +284,7 @@ function ResultInspectDialog({
         <div className="mt-2 h-[min(45vh,360px)]">
           <PullDicePreview dice={[item.inventoryDie]} deviceTier={deviceTier} mode="hero" />
         </div>
-        <h2 id="pull-result-inspect-title" className="mt-3 text-2xl font-bold">
+        <h2 id="pull-result-inspect-title" className="ds-title mt-3">
           {item.inventoryDie.name}
         </h2>
         <p className="mt-1 capitalize" style={{ color: 'var(--color-text-secondary)' }}>
@@ -321,7 +317,7 @@ function SingleReveal({
       <div className="mx-auto mt-2 h-[min(46vh,380px)] max-w-lg">
         <PullDicePreview dice={[item.inventoryDie]} deviceTier={deviceTier} mode="hero" />
       </div>
-      <h3 className="mt-3 text-2xl font-bold">{item.inventoryDie.name}</h3>
+      <h3 className="ds-title mt-3">{item.inventoryDie.name}</h3>
       <p className="mt-1 capitalize" style={{ color: 'var(--color-text-secondary)' }}>
         {item.inventoryDie.rarity} · {item.inventoryDie.setId}
       </p>
@@ -342,8 +338,7 @@ function ReceiptOnlyResult({
 }) {
   return (
     <article
-      className="mt-3 border p-4 text-left"
-      style={{ borderColor: 'var(--color-text-muted)' }}
+      className="ds-inset mt-3 p-4 text-left"
       data-testid={`pull-receipt-only-result-${item.result.position}`}
     >
       <p className="font-semibold">Result {item.result.position}</p>

@@ -11,7 +11,6 @@ import type { ReactNode, RefObject } from 'react'
 import { createPortal } from 'react-dom'
 
 import { buttonPressScale, shouldReduceMotion } from '../../animations/ui-transitions'
-import { useTheme } from '../../contexts/ThemeContext'
 import { useDragStore } from '../../store/useDragStore'
 import { useInventoryStore } from '../../store/useInventoryStore'
 import { useMultiplayerStore } from '../../store/useMultiplayerStore'
@@ -19,7 +18,8 @@ import { TRASH_DROP_ZONE_ID } from '../../lib/trashDropZone'
 import type { DiceShape } from '../../types/diceShape'
 import type { InventoryDie } from '../../types/inventory'
 import { SharedInventoryDicePreviewCanvas } from '../panels/SharedInventoryDicePreviewCanvas'
-import { getDiceToolbarLane } from './hudLayout'
+import { Star, Trash2, Backpack } from 'lucide-react'
+import { DiceIcon } from '../icons/DiceIcon'
 
 interface DiceToolbarProps {
   isOpen: boolean
@@ -41,45 +41,18 @@ const labelForType = (type: DiceShape): string =>
   ALL_DICE_TYPES.find(entry => entry.type === type)?.label ?? type.toUpperCase()
 
 /**
- * One definition of the empty-favourites copy, read by both the visible hint and
- * the rail's live region. Two hand-kept copies of the same sentence would drift,
+ * One definition of what a ★ with nothing to offer says, read by both the visible
+ * hint and the rail's live region. Two hand-kept copies of the same sentence would drift,
  * and a reader hearing one sentence while the screen shows another is worse than
  * either alone.
  */
-const favoritesEmptyHint = (label: string): string =>
-  `No favorite ${label} dice yet. Star dice in the Inventory panel to keep them one tap away here.`
-
-/**
- * Track the visual viewport height so the rail can be clamped to the space it
- * actually has. `visualViewport` follows mobile browser chrome collapsing,
- * which `innerHeight` does not.
- */
-function useViewportHeight(): number {
-  const [height, setHeight] = useState(() => (
-    typeof window === 'undefined'
-      ? 0
-      : window.visualViewport?.height ?? window.innerHeight
-  ))
-
-  useEffect(() => {
-    const update = () => setHeight(window.visualViewport?.height ?? window.innerHeight)
-    update()
-
-    window.addEventListener('resize', update)
-    window.visualViewport?.addEventListener('resize', update)
-    return () => {
-      window.removeEventListener('resize', update)
-      window.visualViewport?.removeEventListener('resize', update)
-    }
-  }, [])
-
-  return height
+const favoritesEmptyHint = (label: string, inPlay: number): string => {
+  if (inPlay) return `Your favorite ${label} ${inPlay > 1 ? 'dice are' : 'is'} already on the table.`
+  return `No favorite ${label} dice yet. Star dice in the Inventory panel to keep them one tap away here.`
 }
 
 export function DiceToolbar({ isOpen, onAddDice, onClearAllDice, onOpenInventory }: DiceToolbarProps) {
   const reduceMotion = shouldReduceMotion()
-  const viewportHeight = useViewportHeight()
-  const railLane = getDiceToolbarLane(viewportHeight)
   const { dice: inventoryDice } = useInventoryStore()
   const multiplayerDiceOnTable = useMultiplayerStore(state => state.dice)
   const localPlayerId = useMultiplayerStore(state => state.localPlayerId)
@@ -116,11 +89,16 @@ export function DiceToolbar({ isOpen, onAddDice, onClearAllDice, onOpenInventory
    * present, always enabled, and carries no owned-count. Favorites keep their
    * explicitly selected inventory identity.
    */
-  const favoriteDiceByType = useMemo(() => {
+  const { favoriteDiceByType, favoritesInPlay } = useMemo(() => {
     const grouped = new Map<DiceShape, InventoryDie[]>()
+    const inPlay = new Map<DiceShape, number>()
 
     for (const die of inventoryDice) {
-      if (!die.isFavorite || unavailableInventoryIds.has(die.id)) continue
+      if (!die.isFavorite) continue
+      if (unavailableInventoryIds.has(die.id)) {
+        inPlay.set(die.type, (inPlay.get(die.type) ?? 0) + 1)
+        continue
+      }
       const favoriteDice = grouped.get(die.type) ?? []
       favoriteDice.push(die)
       grouped.set(die.type, favoriteDice)
@@ -130,7 +108,7 @@ export function DiceToolbar({ isOpen, onAddDice, onClearAllDice, onOpenInventory
       favoriteDice.sort((a, b) => b.acquiredAt - a.acquiredAt || a.name.localeCompare(b.name))
     })
 
-    return grouped
+    return { favoriteDiceByType: grouped, favoritesInPlay: inPlay }
   }, [inventoryDice, unavailableInventoryIds])
 
   /**
@@ -144,22 +122,19 @@ export function DiceToolbar({ isOpen, onAddDice, onClearAllDice, onOpenInventory
    */
   const activeFavorites = activeFavoriteType ? favoriteDiceByType.get(activeFavoriteType) : undefined
   const liveHint = activeFavoriteType && !activeFavorites?.length
-    ? favoritesEmptyHint(labelForType(activeFavoriteType))
+    ? favoritesEmptyHint(labelForType(activeFavoriteType), favoritesInPlay.get(activeFavoriteType) ?? 0)
     : ''
 
   return (
     <AnimatePresence>
       {isOpen && (
         <motion.div
+          initial={{ opacity: 0.75 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: reduceMotion ? 0 : 0.14 }}
           data-testid="dice-toolbar-rail"
-          className="theme-hud fixed left-4 z-40 flex w-12 flex-col"
-          style={{
-            // The menu replaces the cluster in the lane above bottom navigation.
-            bottom: `${railLane.bottom}px`,
-            // …and clamp its top to the corner-icon clearance so short
-            // viewports scroll the rail instead of pushing it off-screen.
-            maxHeight: `${railLane.maxHeight}px`,
-          }}
+          className="theme-hud dice-rail fixed z-40 flex flex-col"
         >
           <p
             className="sr-only"
@@ -170,66 +145,35 @@ export function DiceToolbar({ isOpen, onAddDice, onClearAllDice, onOpenInventory
             {liveHint}
           </p>
 
-          {/* The negative margin widens only the scroll box, so the ★ sub-buttons
-              that overhang each slot are not clipped while the slots themselves
-              stay on the same x. */}
-          <div
-            data-testid="dice-toolbar-scroll"
-            className="-mx-2 flex min-h-0 flex-1 flex-col items-center gap-3 overflow-y-auto overscroll-contain px-2 py-2"
-            style={{ scrollbarWidth: 'none' }}
-          >
-          {ALL_DICE_TYPES.map(({ type, label }, index) => {
-            const favorites = favoriteDiceByType.get(type) ?? []
-            const isFavoriteOpen = activeFavoriteType === type
+          <div data-testid="dice-toolbar-scroll"
+            className="dice-rail-scroll flex min-h-0 flex-col overflow-y-auto overscroll-contain short:grid short:grid-cols-2 short:content-start">
+            {ALL_DICE_TYPES.map(({ type, label }) => {
+              const favorites = favoriteDiceByType.get(type) ?? []
+              const isFavoriteOpen = activeFavoriteType === type
 
-            return (
-              <DiceQuickSlot
-                key={type}
-                type={type}
-                label={label}
-                favorites={favorites}
-                index={index}
-                isFavoriteOpen={isFavoriteOpen}
-                onAdd={() => onAddDice(type)}
-                onToggleFavorites={() => setActiveFavoriteType(isFavoriteOpen ? null : type)}
-                onCloseFavorites={() => setActiveFavoriteType(null)}
-                onSpawnFavorite={(die) => {
-                  onAddDice(die.type, die.id)
-                  setActiveFavoriteType(null)
-                }}
-              />
-            )
-          })}
-
-          <motion.div
-            initial={!reduceMotion ? { x: -100, opacity: 0 } : { opacity: 0 }}
-            animate={!reduceMotion ? { x: 0, opacity: 1 } : { opacity: 1 }}
-            className="shrink-0"
-            exit={!reduceMotion ? { x: -100, opacity: 0 } : { opacity: 0 }}
-            transition={{
-              duration: 0.3,
-              delay: ALL_DICE_TYPES.length * 0.05,
-              ease: 'easeOut',
-            }}
-          >
-            <InventoryButton onClick={onOpenInventory} />
-          </motion.div>
-
+              return (
+                <DiceQuickSlot
+                  key={type}
+                  type={type}
+                  label={label}
+                  favorites={favorites}
+                  favoritesInPlay={favoritesInPlay.get(type) ?? 0}
+                  isFavoriteOpen={isFavoriteOpen}
+                  onAdd={() => onAddDice(type)}
+                  onToggleFavorites={() => setActiveFavoriteType(isFavoriteOpen ? null : type)}
+                  onCloseFavorites={() => setActiveFavoriteType(null)}
+                  onSpawnFavorite={(die) => {
+                    onAddDice(die.type, die.id)
+                    setActiveFavoriteType(null)
+                  }}
+                />
+              )
+            })}
           </div>
-
-          <motion.div
-            className="mt-4 shrink-0"
-            initial={!reduceMotion ? { x: -100, opacity: 0 } : { opacity: 0 }}
-            animate={!reduceMotion ? { x: 0, opacity: 1 } : { opacity: 1 }}
-            exit={!reduceMotion ? { x: -100, opacity: 0 } : { opacity: 0 }}
-            transition={{
-              duration: 0.3,
-              delay: (ALL_DICE_TYPES.length + 1) * 0.05,
-              ease: 'easeOut',
-            }}
-          >
+          <div className="mt-1 flex shrink-0 flex-col gap-2 short:flex-row">
+            <InventoryButton onClick={onOpenInventory} />
             <TrashButton onClick={onClearAllDice} />
-          </motion.div>
+          </div>
         </motion.div>
       )}
     </AnimatePresence>
@@ -240,7 +184,8 @@ interface DiceQuickSlotProps {
   type: DiceShape
   label: string
   favorites: InventoryDie[]
-  index: number
+  /** Favorites of this type that are on the table already, so the tray cannot offer them. */
+  favoritesInPlay: number
   isFavoriteOpen: boolean
   onAdd: () => void
   onToggleFavorites: () => void
@@ -252,7 +197,7 @@ function DiceQuickSlot({
   type,
   label,
   favorites,
-  index,
+  favoritesInPlay,
   isFavoriteOpen,
   onAdd,
   onToggleFavorites,
@@ -260,14 +205,11 @@ function DiceQuickSlot({
   onSpawnFavorite,
 }: DiceQuickSlotProps) {
   const reduceMotion = shouldReduceMotion()
-  const { currentTheme } = useTheme()
   // While the rail plays its exit animation, `AnimatePresence` keeps rendering
   // the element tree it captured at removal — parent state no longer reaches
   // it. Without this the hint's full-screen tap catcher would linger over
   // whatever replaced the rail and eat its first tap.
   const isPresent = useIsPresent()
-  const accentColor = currentTheme.tokens.colors.accent
-  const surfaceColor = 'var(--ui-quick-slot-ink)'
   const hasFavorites = favorites.length > 0
   const slotRef = useRef<HTMLDivElement>(null)
   // No count: the supply is effectively unlimited, so the only thing a number
@@ -277,7 +219,7 @@ function DiceQuickSlot({
   // state, and the verb form went stale on the empty branch (it kept saying
   // "Show" while the hint was on screen). The native tooltip keeps the verb —
   // it is sighted-only and has no `aria-expanded` equivalent to lean on.
-  const favoritesLabel = `Favorite ${label} dice${hasFavorites ? '' : ' (none yet)'}`
+  const favoritesLabel = `Favorite ${label} dice${hasFavorites ? '' : favoritesInPlay ? ' (on the table)' : ' (none yet)'}`
   const favoritesTitle = `${isFavoriteOpen ? 'Hide' : 'Show'} favorite ${label} dice`
   const favoritesPanelId = `quick-slot-favorites-${type}`
   // The panel only exists while the slot is present; advertising it through the
@@ -285,42 +227,17 @@ function DiceQuickSlot({
   const isPanelOpen = isFavoriteOpen && isPresent
 
   return (
-    <motion.div
-      ref={slotRef}
-      className="relative h-12 w-12 shrink-0"
-      initial={!reduceMotion ? { x: -100, opacity: 0 } : { opacity: 0 }}
-      animate={!reduceMotion ? { x: 0, opacity: 1 } : { opacity: 1 }}
-      exit={!reduceMotion ? { x: -100, opacity: 0 } : { opacity: 0 }}
-      transition={{
-        duration: 0.3,
-        delay: index * 0.05,
-        ease: 'easeOut',
-      }}
-    >
+    <div ref={slotRef} className="rail-die hud-piece shrink-0">
       <motion.button
         type="button"
         onClick={onAdd}
-        className="relative flex h-12 w-12 flex-col items-center justify-center rounded-xl text-sm font-bold"
-        style={{
-          backgroundColor: accentColor,
-          border: 'none',
-          color: surfaceColor,
-          cursor: 'pointer',
-        }}
-        whileHover={
-          !reduceMotion
-            ? {
-                backgroundColor: currentTheme.tokens.colors.dice.highlight,
-                scale: 1.08,
-                transition: { duration: 0.15 },
-              }
-            : undefined
-        }
+        className="ds-button rail-slot"
         whileTap={!reduceMotion ? buttonPressScale : undefined}
         aria-label={actionLabel}
         title={actionLabel}
         data-testid={`dice-quick-slot-${type}`}
       >
+        <DiceIcon type={type} size={22} tone="currentColor" />
         <span>{label}</span>
       </motion.button>
 
@@ -337,27 +254,15 @@ function DiceQuickSlot({
           event.stopPropagation()
           onToggleFavorites()
         }}
-        className="absolute -right-2 -bottom-2 z-[72] flex h-6 w-6 items-center justify-center rounded-full text-[11px] font-bold shadow-lg"
-        style={{
-          backgroundColor: isFavoriteOpen ? currentTheme.tokens.colors.dice.highlight : surfaceColor,
-          // The empty state is a declared token, not an opacity multiplier: the
-          // rail floats over the live 3D table, and dimming would composite the
-          // glyph against the scene where no contrast pairing can model it.
-          color: isFavoriteOpen
-            ? surfaceColor
-            : hasFavorites
-              ? accentColor
-              : currentTheme.tokens.colors.text.muted,
-          border: `2px solid ${accentColor}`,
-        }}
+        className="rail-star"
         aria-label={favoritesLabel}
         title={favoritesTitle}
         aria-expanded={isPanelOpen}
         aria-controls={isPanelOpen ? favoritesPanelId : undefined}
         data-testid={`quick-slot-star-${type}`}
-        data-has-favorites={hasFavorites}
+        data-has-favorites={hasFavorites || favoritesInPlay > 0}
       >
-        ★
+        <Star size={17} fill={hasFavorites || favoritesInPlay ? 'currentColor' : 'none'} />
       </button>
 
       {isPanelOpen && (
@@ -372,13 +277,13 @@ function DiceQuickSlot({
         ) : (
           <FavoriteDiceEmptyHint
             anchorRef={slotRef}
-            label={label}
+            hint={favoritesEmptyHint(label, favoritesInPlay)}
             panelId={favoritesPanelId}
             onDismiss={onCloseFavorites}
           />
         )
       )}
-    </motion.div>
+    </div>
   )
 }
 
@@ -413,9 +318,6 @@ function useFlyoutAnchor(anchorRef: RefObject<HTMLElement | null>) {
 /**
  * The shared chrome for anything the ★ opens — one definition of the tinted
  * panel, so the favourites tray and its empty state cannot drift apart.
- *
- * Named for the quick slot to keep it distinct from `panels/FlyoutPanel.tsx`,
- * the unrelated full-height slide-in panel.
  */
 function QuickSlotFlyoutPanel({
   anchor,
@@ -436,19 +338,13 @@ function QuickSlotFlyoutPanel({
   testId?: string
   children: ReactNode
 }) {
-  const { currentTheme } = useTheme()
-
   return (
     <motion.div
-      className={`theme-panel fixed overflow-hidden rounded-lg shadow-xl ${className}`.trim()}
+      className={`theme-panel ds-panel fixed overflow-hidden ${className}`.trim()}
       style={{
         top: `${anchor.top}px`,
         left: `${anchor.left}px`,
-        width: 'min(328px, calc(100vw - 92px))',
-        backgroundColor: 'var(--ui-popover-surface)',
-        border: `1px solid ${currentTheme.tokens.colors.accent}`,
-        backdropFilter: 'blur(12px)',
-        WebkitBackdropFilter: 'blur(12px)',
+        width: `min(328px, calc(100vw - ${anchor.left + 8}px))`,
       }}
       initial={{ opacity: 0, x: -8, y: '-50%', scale: 0.96 }}
       animate={{ opacity: 1, x: 0, y: '-50%', scale: 1 }}
@@ -485,7 +381,6 @@ function FavoriteDiceFlyout({
   panelId: string
   onSpawn: (die: InventoryDie) => void
 }) {
-  const { currentTheme } = useTheme()
   const hostRef = useRef<HTMLDivElement>(null)
   const slotRefs = useRef<Map<string, HTMLElement>>(new Map())
   const anchor = useFlyoutAnchor(anchorRef)
@@ -510,11 +405,7 @@ function FavoriteDiceFlyout({
               key={die.id}
               type="button"
               onClick={() => onSpawn(die)}
-              className="relative h-14 w-14 shrink-0 overflow-hidden rounded-md"
-              style={{
-                backgroundColor: 'rgba(0, 0, 0, 0.28)',
-                border: `1px solid ${currentTheme.tokens.colors.accent}`,
-              }}
+              className="ds-choice relative h-14 w-14 shrink-0"
               aria-label={`Add favorite ${die.name}`}
               title={die.name}
             >
@@ -539,23 +430,22 @@ function FavoriteDiceFlyout({
 }
 
 /**
- * What the ★ says when a type has no favourites yet. It occupies the tray's own
+ * What the ★ says when it has no favourites to offer. It occupies the tray's own
  * position so the control always resolves to something, and any tap anywhere
  * dismisses it — a hint the player did not ask for must never need aiming at to
  * get rid of.
  */
 function FavoriteDiceEmptyHint({
   anchorRef,
-  label,
+  hint,
   panelId,
   onDismiss,
 }: {
   anchorRef: RefObject<HTMLElement | null>
-  label: string
+  hint: string
   panelId: string
   onDismiss: () => void
 }) {
-  const { currentTheme } = useTheme()
   const anchor = useFlyoutAnchor(anchorRef)
 
   if (!anchor || typeof document === 'undefined') return null
@@ -586,12 +476,7 @@ function FavoriteDiceEmptyHint({
         onClick={onDismiss}
         testId="favorite-dice-empty-hint"
       >
-        <p
-          className="p-3 text-xs leading-snug"
-          style={{ color: currentTheme.tokens.colors.text.primary }}
-        >
-          {favoritesEmptyHint(label)}
-        </p>
+        <p className="p-3 text-xs leading-snug">{hint}</p>
       </QuickSlotFlyoutPanel>
     </>,
     document.body,
@@ -599,26 +484,11 @@ function FavoriteDiceEmptyHint({
 }
 
 function InventoryButton({ onClick }: { onClick: () => void }) {
-  const reduceMotion = shouldReduceMotion()
-  const { currentTheme } = useTheme()
-
   return (
-    <motion.button
-      type="button"
-      onClick={onClick}
-      className="flex h-12 w-12 items-center justify-center rounded-xl text-xs font-bold"
-      style={{
-        backgroundColor: 'var(--ui-inventory-surface)',
-        color: currentTheme.tokens.colors.text.primary,
-        border: `1px solid ${currentTheme.tokens.colors.accent}`,
-      }}
-      whileHover={!reduceMotion ? { scale: 1.08 } : undefined}
-      whileTap={!reduceMotion ? buttonPressScale : undefined}
-      aria-label="Open full dice inventory"
-      title="Open full dice inventory"
-    >
-      INV
-    </motion.button>
+    <button type="button" onClick={onClick} className="ds-button rail-inventory hud-piece"
+      aria-label="Open full dice inventory" title="Open full dice inventory">
+      <Backpack size={18} />Bag
+    </button>
   )
 }
 
@@ -626,21 +496,12 @@ function TrashButton({ onClick }: { onClick: () => void }) {
   const reduceMotion = shouldReduceMotion()
   const draggedDiceId = useDragStore((state) => state.draggedDiceId)
   const isDragging = draggedDiceId !== null
-  const { currentTheme } = useTheme()
-  const trashColor = '#ef4444'
-
   return (
     <motion.button
       id={TRASH_DROP_ZONE_ID}
       type="button"
       onClick={onClick}
-      className="flex h-12 w-12 cursor-pointer items-center justify-center rounded-xl transition-all"
-      style={{
-        backgroundColor: isDragging ? `${trashColor}cc` : `${trashColor}99`,
-        border: `2px dashed ${isDragging ? trashColor : `${trashColor}bb`}`,
-        color: currentTheme.tokens.colors.text.primary,
-        fontSize: '24px',
-      }}
+      className="ds-button rail-trash hud-piece" data-dragging={isDragging}
       animate={
         !reduceMotion && isDragging
           ? {
@@ -655,18 +516,10 @@ function TrashButton({ onClick }: { onClick: () => void }) {
           ease: 'easeInOut',
         },
       }}
-      whileHover={
-        !reduceMotion
-          ? {
-              backgroundColor: `${trashColor}bb`,
-              scale: 1.08,
-            }
-          : undefined
-      }
       aria-label={isDragging ? 'Drop die to remove from table' : 'Clear all dice'}
       title={isDragging ? 'Drop die here to remove it from the table' : 'Clear all dice'}
     >
-      🗑️
+      <Trash2 size={18} />Clear
     </motion.button>
   )
 }

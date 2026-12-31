@@ -1,5 +1,6 @@
 import { useCallback } from 'react'
 import type { DiceBackendState } from '../contexts/DiceBackendContext'
+import type { SavedRollBackend } from '../lib/savedRollExecution'
 import type { DiceShape } from '../lib/geometries'
 import { createDicePresentationMetadata } from '../lib/dicePresentation'
 import { createBasicDicePresentation } from '../lib/basicDice'
@@ -31,10 +32,20 @@ function mergePresentation(
 }
 
 /**
+ * A die added by hand joins the loaded roll. Success counts and die faces have
+ * no shared total, so a roll that counts successes is let go instead.
+ */
+function admitManualDie() {
+  const { activeSavedRoll, clearActiveSavedRoll } = useDiceStore.getState()
+  const plan = activeSavedRoll?.plan
+  if (!plan || plan.entries.some((entry) => entry.countSuccesses)) clearActiveSavedRoll()
+}
+
+/**
  * Multiplayer implementation of the dice backend.
  * Actions send WebSocket messages; state comes from server via useMultiplayerStore.
  */
-export function useMultiplayerDiceBackend(): DiceBackendState {
+export function useMultiplayerDiceBackend(): DiceBackendState & SavedRollBackend {
   const spawnDice = useMultiplayerStore((s) => s.spawnDice)
   const mpRemoveDice = useMultiplayerStore((s) => s.removeDice)
   const roll = useMultiplayerStore((s) => s.roll)
@@ -46,7 +57,7 @@ export function useMultiplayerDiceBackend(): DiceBackendState {
   const rollHistory = useDiceStore((s) => s.rollHistory)
 
   const addStandardDie = useCallback((type: DiceShape) => {
-    useDiceStore.getState().clearActiveSavedRoll()
+    admitManualDie()
     const theme = getThemeById(useSettingsStore.getState().themeId)
     return spawnDice(type, createThemeDicePresentation(theme?.id, type))
   }, [spawnDice])
@@ -69,8 +80,6 @@ export function useMultiplayerDiceBackend(): DiceBackendState {
     inventoryDieId?: string,
     presentationExtras?: PercentilePresentationFields,
   ) => {
-    useDiceStore.getState().clearActiveSavedRoll()
-
     const inventoryStore = useInventoryStore.getState()
     const multiplayerState = useMultiplayerStore.getState()
     const inUseInventoryIds = new Set([
@@ -124,16 +133,16 @@ export function useMultiplayerDiceBackend(): DiceBackendState {
    * Spawn a die that is deliberately not an owned one — the percentile tens
    * half, an exploding die's offspring, a plain entry in a saved roll.
    *
-   * These are basic dice. Spawning them with NO presentation at all would render
+   * By default these are basic. Spawning them with NO presentation would render
    * them in the owner's player colour, which reads as "a die of yours" for
    * something the player never owned.
    */
   const addGenericDie = useCallback((
     type: DiceShape,
     presentationExtras?: PercentilePresentationFields,
+    standardThemeId?: string,
   ) => {
-    useDiceStore.getState().clearActiveSavedRoll()
-    return spawnDice(type, mergePresentation(createBasicDicePresentation(type), presentationExtras))
+    return spawnDice(type, mergePresentation(createThemeDicePresentation(standardThemeId, type), presentationExtras))
   }, [spawnDice])
 
   const removeDie = useCallback((id: string) => {
@@ -163,10 +172,20 @@ export function useMultiplayerDiceBackend(): DiceBackendState {
     mode: 'multiplayer',
     roll,
     addStandardDie,
-    addDie,
-    addGenericDie,
+    forSavedRoll: { addDie, addGenericDie, removeDie, clearAll, roll },
+    addDie: useCallback((...args: Parameters<typeof addDie>) => {
+      admitManualDie()
+      return addDie(...args)
+    }, [addDie]),
+    addGenericDie: useCallback((...args: Parameters<typeof addGenericDie>) => {
+      admitManualDie()
+      return addGenericDie(...args)
+    }, [addGenericDie]),
     removeDie,
-    clearAll,
+    clearAll: useCallback(() => {
+      useDiceStore.getState().clearActiveSavedRoll()
+      clearAll()
+    }, [clearAll]),
     rollHistory,
     clearHistory,
     multiplayer: localPlayerId && roomId ? {

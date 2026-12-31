@@ -152,6 +152,12 @@ export interface RoomSettings {
   [key: string]: unknown
 }
 
+// Mirrors Room::player_cap, including reserved disconnected seats.
+export function getRoomCapacity(settings: RoomSettings | null | undefined): number {
+  const cap = settings?.playerCap
+  return typeof cap === 'number' && Number.isInteger(cap) && cap >= 0 ? Math.min(8, Math.max(1, cap)) : 8
+}
+
 export interface UpdateSettingsMessage {
   type: 'update_settings'
   settings: RoomSettings
@@ -345,12 +351,14 @@ export interface MotionFieldMessage {
 }
 
 /**
- * Host-only: resize the shared arena to `aspect` (width/height). The server
- * derives area-preserving bounds and broadcasts an `arena_changed` (Shared-ADR-009).
+ * Host-only: give the shared arena this `aspect` (width/height) and floor `area`
+ * (square world units). The server derives the bounds and broadcasts an
+ * `arena_changed` (Shared-ADR-009). A server that predates `area` ignores it.
  */
 export interface SetArenaMessage {
   type: 'set_arena'
   aspect: number
+  area?: number
 }
 
 export type ClientMessage =

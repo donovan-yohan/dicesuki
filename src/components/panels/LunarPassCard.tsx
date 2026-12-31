@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { useTheme } from '../../contexts/ThemeContext'
 import {
   claimLunarDailyStars,
   LunarPassClaimError,
@@ -45,8 +44,6 @@ export function LunarPassCard({
     userId,
     subscriptionId: subscription?.subscriptionId ?? null,
   }
-  const { currentTheme } = useTheme()
-  const { colors, effects, spacing, typography } = currentTheme.tokens
   const view = lunarPassView(subscription, now)
 
   useEffect(() => {
@@ -173,59 +170,20 @@ export function LunarPassCard({
   }, [refreshBalances, subscription, userId, view.kind])
 
   return (
-    <section
-      aria-labelledby="lunar-pass-heading"
-      style={{
-        display: 'flex',
-        flexDirection: 'column',
-        gap: `calc(${spacing.unit} * 3)`,
-        padding: `calc(${spacing.unit} * 4)`,
-        borderRadius: effects.borderRadius.lg,
-        backgroundColor: colors.surface,
-        border: `1px solid ${colors.accent}`,
-        boxShadow: effects.shadows.sm,
-      }}
-    >
+    <section aria-labelledby="lunar-pass-heading" className="ds-panel flex flex-col gap-3 border-theme-accent p-4">
       <div>
-        <h3
-          id="lunar-pass-heading"
-          style={{
-            color: colors.accent,
-            fontSize: typography.fontSize.lg,
-            fontWeight: typography.fontWeight.bold,
-          }}
-        >
-          Lunar Pass
-        </h3>
-        <p
-          style={{
-            marginTop: spacing.unit,
-            color: colors.text.secondary,
-            fontSize: typography.fontSize.sm,
-          }}
-        >
-          ${LUNAR_PASS_OFFER.priceUsd.toFixed(2)} / month
-        </p>
+        <h3 id="lunar-pass-heading" className="text-lg font-bold text-theme-accent">Lunar Pass</h3>
+        <p className="mt-1 text-sm text-theme-text-secondary">${LUNAR_PASS_OFFER.priceUsd.toFixed(2)} / month</p>
       </div>
 
       {view.kind === 'offer' ? (
         <>
-          <p
-            style={{
-              color: colors.text.primary,
-              fontSize: typography.fontSize.sm,
-            }}
-          >
+          <p className="text-sm">
             {LUNAR_PASS_OFFER.purchaseStars} Stars on purchase +{' '}
             {LUNAR_PASS_OFFER.dailyStars} Stars each UTC day ={' '}
             {LUNAR_PASS_OFFER.monthlyStars.toLocaleString()} Stars / month.
           </p>
-          <p
-            style={{
-              color: colors.text.muted,
-              fontSize: typography.fontSize.xs,
-            }}
-          >
+          <p className="text-xs text-theme-text-muted">
             Subscription automatically renews monthly at $
             {LUNAR_PASS_OFFER.priceUsd.toFixed(2)} until canceled. Cancel anytime
             through your payment provider.
@@ -236,125 +194,41 @@ export function LunarPassCard({
             aria-label={paymentsEnabled
               ? 'Subscribe to Lunar Pass, unavailable'
               : 'Subscribe to Lunar Pass, coming soon'}
-            style={{
-              padding: `calc(${spacing.unit} * 3) calc(${spacing.unit} * 4)`,
-              borderRadius: effects.borderRadius.md,
-              border: `1px solid ${colors.text.muted}`,
-              backgroundColor: colors.background,
-              color: colors.text.muted,
-              fontSize: typography.fontSize.sm,
-              fontWeight: typography.fontWeight.semibold,
-              cursor: 'not-allowed',
-            }}
+            className="ds-button"
           >
             {paymentsEnabled ? 'Subscription unavailable' : 'Subscribe · coming soon'}
           </button>
         </>
       ) : (
         <>
-          <p
-            style={{
-              color: colors.text.primary,
-              fontSize: typography.fontSize.sm,
-              fontWeight: typography.fontWeight.semibold,
-            }}
-          >
-            {view.statusText}
-          </p>
-          <div
-            aria-label="Daily Lunar Stars"
-            style={{
-              display: 'flex',
-              flexDirection: 'column',
-              gap: `calc(${spacing.unit} * 2)`,
-              padding: `calc(${spacing.unit} * 3)`,
-              borderRadius: effects.borderRadius.md,
-              backgroundColor: colors.background,
-              border: `1px solid ${colors.text.muted}`,
-            }}
-          >
-            <h4
-              style={{
-                color: colors.text.primary,
-                fontSize: typography.fontSize.sm,
-                fontWeight: typography.fontWeight.bold,
-              }}
-            >
-              Daily Lunar Stars
-            </h4>
-            <p
-              style={{
-                color: colors.text.muted,
-                fontSize: typography.fontSize.xs,
-              }}
-            >
+          <p className="text-sm font-semibold">{view.statusText}</p>
+          <div aria-label="Daily Lunar Stars" className="ds-inset flex flex-col gap-2 p-3">
+            <h4 className="text-sm font-bold">Daily Lunar Stars</h4>
+            <p className="text-xs text-theme-text-muted">
               Claim {LUNAR_PASS_OFFER.dailyStars} Stars today. Unclaimed daily
               Stars expire at 00:00 UTC.
             </p>
 
             {claimedUtcDay ? (
               <>
-                <p
-                  role="status"
-                  aria-live="polite"
-                  style={{
-                    color: colors.text.secondary,
-                    fontSize: typography.fontSize.sm,
-                    fontWeight: typography.fontWeight.semibold,
-                  }}
-                >
+                <p role="status" aria-live="polite" className="text-sm font-semibold text-theme-text-secondary">
                   ✓ {claimNotice ?? 'Claimed today.'}
                 </p>
-                <p
-                  style={{
-                    color: colors.text.muted,
-                    fontSize: typography.fontSize.xs,
-                  }}
-                >
+                <p className="text-xs text-theme-text-muted">
                   Resets at 00:00 UTC ({utcResetCountdown(now)}).
                 </p>
               </>
             ) : (
-              <button
-                type="button"
-                onClick={handleClaim}
-                disabled={claimPending}
-                style={{
-                  padding: `calc(${spacing.unit} * 3) calc(${spacing.unit} * 4)`,
-                  borderRadius: effects.borderRadius.md,
-                  border: `1px solid ${claimPending ? colors.text.muted : colors.accent}`,
-                  backgroundColor: claimPending ? colors.background : colors.accent,
-                  color: claimPending ? colors.text.muted : colors.onAccent,
-                  fontSize: typography.fontSize.sm,
-                  fontWeight: typography.fontWeight.semibold,
-                  cursor: claimPending ? 'not-allowed' : 'pointer',
-                }}
-              >
+              <button type="button" onClick={handleClaim} disabled={claimPending} className="ds-button ds-primary">
                 {claimPending
                   ? 'Claiming…'
                   : `Claim ${LUNAR_PASS_OFFER.dailyStars} Stars`}
               </button>
             )}
 
-            {claimError && (
-              <p
-                role="alert"
-                style={{
-                  color: colors.accent,
-                  fontSize: typography.fontSize.sm,
-                  fontWeight: typography.fontWeight.medium,
-                }}
-              >
-                {claimError}
-              </p>
-            )}
+            {claimError && <p role="alert" className="text-sm font-medium text-theme-error">{claimError}</p>}
           </div>
-          <p
-            style={{
-              color: colors.text.muted,
-              fontSize: typography.fontSize.xs,
-            }}
-          >
+          <p className="text-xs text-theme-text-muted">
             Manage or cancel your subscription through your payment provider.
           </p>
         </>

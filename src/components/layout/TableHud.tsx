@@ -1,44 +1,32 @@
-/**
- * Table HUD (Layout A)
- *
- * The chrome that sits on top of the dice canvas: the 5-slot bottom nav (with
- * its elevated roll button), the top corner icons, the permanent bottom-left
- * control cluster, and the dice toolbar rail.
- *
- * Extracted from `Scene` so the HUD can be asserted against a rendered DOM
- * rather than against the source text of `Scene.tsx`.
- */
-
+import { AnimatePresence, motion } from 'framer-motion'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { Backpack, Menu, RotateCw, Settings, ShoppingBag, Users, X } from 'lucide-react'
+import { EASING, shouldReduceMotion, TIMING } from '../../animations/ui-transitions'
 import type { DiceShape } from '../../types/diceShape'
-import { useTheme } from '../../contexts/ThemeContext'
-import { hasAsset } from '../../lib/themeHelpers'
-import { ThemeIcon } from '../icons/ThemeIcon'
+import { SOLO_WORKER_SERVER_URL, useMultiplayerStore } from '../../store/useMultiplayerStore'
+import { getRoomCapacity } from '../../lib/multiplayerMessages'
+import { HudIcon } from '../icons/HudIcon'
 import { BottomNav } from './BottomNav'
-import { CornerIcon } from './CornerIcon'
 import { DiceToolbar } from './DiceToolbar'
-import { getHudClusterControlBottom, HUD_CLUSTER } from './hudLayout'
 import { UIToggleMini } from './UIToggleMini'
 
+export type RoomAction = 'rooms' | 'players' | 'invite'
+
 export interface TableHudProps {
-  /** False once the player hides the UI; only the eye survives. */
   isUIVisible: boolean
-  /**
-   * True while a full-screen or modal overlay owns the screen. The bottom-left
-   * cluster is suppressed so it can neither paint over nor steal taps from the
-   * overlay. Hiding the UI closes every overlay, so "UI hidden" and "overlay
-   * open" are mutually exclusive and the eye is always reachable.
-   */
   isOverlayOpen: boolean
-  isMobile: boolean
+  hasMotion: boolean
   motionMode: boolean
   showShop: boolean
   isDiceManagerOpen: boolean
   canRoll: boolean
+  children?: ReactNode
+  onStartRoll: () => void
   onToggleUIVisibility: () => void
   onOpenDiceManager: () => void
   onOpenSavedRolls: () => void
   onOpenHistory: () => void
-  onOpenPlayerPanel: () => void
+  onRoomAction: (action: RoomAction) => void
   onOpenSettings: () => void
   onOpenShop: () => void
   onRotateView: () => void
@@ -49,160 +37,103 @@ export interface TableHudProps {
   onOpenInventory: () => void
 }
 
-export function TableHud({
-  isUIVisible,
-  isOverlayOpen,
-  isMobile,
-  motionMode,
-  showShop,
-  isDiceManagerOpen,
-  canRoll,
-  onToggleUIVisibility,
-  onOpenDiceManager,
-  onOpenSavedRolls,
-  onOpenHistory,
-  onOpenPlayerPanel,
-  onOpenSettings,
-  onOpenShop,
-  onRotateView,
-  onToggleMotion,
-  onRoll,
-  onAddDice,
-  onClearAllDice,
-  onOpenInventory,
-}: TableHudProps) {
-  // One rule, encoded once: the permanent bottom-left cluster (rotate, motion,
-  // eye) yields its lane to the dice menu and to overlays. The restore eye
-  // survives hidden UI even if a caller still retains the open-menu flag.
-  const showControlCluster = !isOverlayOpen && (!isUIVisible || !isDiceManagerOpen)
+function TableMenu({ showShop, onOpenSettings, onOpenInventory, onOpenShop, onRotateView }: TableHudProps) {
+  const [open, setOpen] = useState(false)
+  const container = useRef<HTMLDivElement>(null)
+  const trigger = useRef<HTMLButtonElement>(null)
 
-  // Slots come from the cluster stack, not from per-button constants: a control
-  // with no slot on this form factor (motion, on desktop) is not rendered, and
-  // the controls above it collapse down so the gaps stay uniform everywhere.
-  const rotateBottom = getHudClusterControlBottom('rotate', isMobile)
-  const motionBottom = getHudClusterControlBottom('motion', isMobile)
+  useEffect(() => {
+    if (!open) return
+    const leave = (event: FocusEvent) => {
+      if (event.target instanceof Node && !container.current?.contains(event.target)) setOpen(false)
+    }
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return
+      setOpen(false)
+      trigger.current?.focus({ preventScroll: true })
+    }
+    document.addEventListener('focusin', leave)
+    document.addEventListener('keydown', escape)
+    return () => {
+      document.removeEventListener('focusin', leave)
+      document.removeEventListener('keydown', escape)
+    }
+  }, [open])
 
-  // Themed HUD glyphs. Every slot keeps its emoji/text fallback for themes that
-  // ship no icon of its own (Frontend-ADR-003 progressive enhancement).
-  const { currentTheme } = useTheme()
-  const icons = currentTheme.assets.icons
+  function choose(action?: () => void) {
+    setOpen(false)
+    trigger.current?.focus({ preventScroll: true })
+    action?.()
+  }
+
+  const transition = { duration: shouldReduceMotion() ? 0 : TIMING.fast, ease: EASING.smooth }
 
   return (
-    <>
-      {isUIVisible && (
-        <>
-          {/* Bottom navigation bar, including the elevated centre roll button. */}
-          <BottomNav
-            isVisible
-            onOpenDiceManager={onOpenDiceManager}
-            onOpenSavedRolls={onOpenSavedRolls}
-            onOpenHistory={onOpenHistory}
-            onOpenPlayerPanel={onOpenPlayerPanel}
-            onRoll={onRoll}
-            rollDisabled={!canRoll}
-            diceManagerOpen={isDiceManagerOpen}
-          />
-
-          {/* Top-Left Corner: Settings */}
-          <CornerIcon
-            position="top-left"
-            onClick={onOpenSettings}
-            label="Settings"
-            isVisible
-          >
-            {hasAsset(icons.settings) ? (
-              <ThemeIcon src={icons.settings} label="Settings" className="w-7 h-7" />
-            ) : (
-              '⚙️'
-            )}
-          </CornerIcon>
-
-          {/* Top-right shop hub keeps the existing payments/conversion gate. */}
-          {showShop && (
-            <CornerIcon
-              position="top-right"
-              onClick={onOpenShop}
-              label="Shop"
-              isVisible
-            >
-              {hasAsset(icons.shop) ? (
-                <ThemeIcon src={icons.shop} label="Shop" className="w-7 h-7" />
-              ) : (
-                '🛍️'
-              )}
-            </CornerIcon>
-          )}
-
-          {showControlCluster && rotateBottom !== null && (
-            <button
-              type="button"
-              onClick={onRotateView}
-              className="theme-hud fixed left-4 z-40 flex items-center justify-center rounded-full transition-all hover:scale-105"
-              style={bottomLeftControlStyle(rotateBottom)}
-              aria-label="Rotate view 90 degrees"
-              title="Rotate my view 90°"
-              data-testid="rotate-view-button"
-            >
-              {hasAsset(icons.rotate) ? (
-                <ThemeIcon src={icons.rotate} label="Rotate view" className="w-6 h-6" />
-              ) : (
-                '🔄'
-              )}
-            </button>
-          )}
-          {showControlCluster && motionBottom !== null && (
-            <button
-              type="button"
-              onClick={onToggleMotion}
-              className="theme-hud fixed left-4 z-40 flex items-center justify-center rounded-full transition-all hover:scale-105"
-              style={{
-                ...bottomLeftControlStyle(motionBottom),
-                // Active state swaps the fill to accent, so the label has to
-                // swap with it — text.primary is not legible on every accent.
-                backgroundColor: motionMode ? 'var(--color-accent)' : 'var(--color-surface)',
-                color: motionMode ? 'var(--color-on-accent)' : 'var(--color-text-primary)',
-              }}
-              aria-label="Motion Mode"
-              title="Motion Mode"
-              aria-pressed={motionMode}
-            >
-              {hasAsset(icons.motion) ? (
-                <ThemeIcon src={icons.motion} label="Motion Mode" className="w-6 h-6" />
-              ) : (
-                'PHYS'
-              )}
-            </button>
-          )}
-
-          <DiceToolbar
-            isOpen={isDiceManagerOpen}
-            onAddDice={onAddDice}
-            onClearAllDice={onClearAllDice}
-            onOpenInventory={onOpenInventory}
-          />
-        </>
-      )}
-
-      {/*
-        Permanent UI toggle / hide-UI eye. It survives hiding the UI, and is
-        yields to the dice menu and overlays while UI is visible. Hidden UI
-        retains the restore eye even if the menu flag has not retired yet.
-      */}
-      {showControlCluster && (
-        <UIToggleMini onClick={onToggleUIVisibility} isVisible={isUIVisible} />
-      )}
-    </>
+    <div ref={container} className="pointer-events-auto">
+      <button ref={trigger} type="button" className="ds-button hud-button hud-piece table-menu-trigger" aria-label="Table menu" aria-expanded={open} onClick={() => setOpen(!open)}>
+        {open ? <X /> : <Menu />}
+      </button>
+      <AnimatePresence>
+        {open && <motion.div key="backdrop" className="table-menu-backdrop" onClick={() => choose()} transition={transition}
+          initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0, pointerEvents: 'none' }} />}
+        {open && <motion.div key="menu" className="table-menu ds-panel" role="group" aria-label="Table options" transition={transition}
+          initial={{ x: '-100%' }} animate={{ x: 0 }} exit={{ x: '-100%', pointerEvents: 'none' }}>
+          <img src="/brand/dicesuki-wordmark.svg" alt="Dicesuki" draggable={false} />
+          <button type="button" onClick={() => choose(onOpenSettings)}><HudIcon name="settings" fallback={Settings} />Settings</button>
+          <button type="button" onClick={() => choose(onOpenInventory)}><Backpack />Inventory</button>
+          {showShop && <button type="button" onClick={() => choose(onOpenShop)}><HudIcon name="shop" fallback={ShoppingBag} />Shop</button>}
+          <button type="button" aria-label="Rotate view 90 degrees" data-testid="rotate-view-button" onClick={() => choose(onRotateView)}><HudIcon name="rotate" fallback={RotateCw} />Rotate view</button>
+        </motion.div>}
+      </AnimatePresence>
+    </div>
   )
 }
 
-function bottomLeftControlStyle(bottom: number) {
-  return {
-    bottom: `${bottom}px`,
-    width: `${HUD_CLUSTER.size}px`,
-    height: `${HUD_CLUSTER.size}px`,
-    backgroundColor: 'var(--color-surface)',
-    color: 'var(--color-text-primary)',
-    boxShadow: 'var(--shadow-md)',
-    opacity: 'var(--ui-control-opacity)',
-  } as const
+export function TableHud(props: TableHudProps) {
+  const { isUIVisible, isOverlayOpen, isDiceManagerOpen, onRoomAction } = props
+  const roomId = useMultiplayerStore(state => state.roomId)
+  const solo = useMultiplayerStore(state => state.serverUrl === SOLO_WORKER_SERVER_URL)
+  const connected = useMultiplayerStore(state => state.connectionStatus === 'connected')
+  const count = useMultiplayerStore(state => state.players.size)
+  const limit = useMultiplayerStore(state => getRoomCapacity(state.roomSettings))
+
+  return (
+    <div className="theme-hud table-controls" data-rail={isDiceManagerOpen || undefined} inert={isOverlayOpen}>
+      <div aria-hidden="true" className="table-rim" />
+      <header className="table-header">
+        {isUIVisible && <TableMenu {...props} />}
+        <div className="table-corner">
+          <UIToggleMini onClick={props.onToggleUIVisibility} isVisible={isUIVisible} />
+          {isUIVisible && (solo ? (
+            <button type="button" className="ds-button hud-button hud-piece" aria-label="Rooms" title="Rooms" onClick={() => onRoomAction('rooms')}>
+              <HudIcon name="profile" fallback={Users} />
+            </button>
+          ) : connected && roomId ? (
+            <button type="button" className="ds-button hud-button hud-piece room-button" title={`Room ${roomId}`}
+              aria-label={`Players in room ${roomId}, ${count} of ${limit}`} onClick={() => onRoomAction('players')}>
+              <HudIcon name="profile" fallback={Users} /><span>{count}/{limit}</span>
+            </button>
+          ) : <span className="room-status" role="status">Reconnecting…</span>)}
+        </div>
+      </header>
+      {props.children}
+      {isUIVisible && <BottomNav
+        onOpenDiceManager={props.onOpenDiceManager}
+        onOpenSavedRolls={props.onOpenSavedRolls}
+        onOpenHistory={props.onOpenHistory}
+        onRoll={props.onRoll}
+        onStartRoll={props.onStartRoll}
+        canRoll={props.canRoll}
+        diceManagerOpen={isDiceManagerOpen}
+        motionMode={props.motionMode}
+        onToggleMotion={props.hasMotion ? props.onToggleMotion : undefined}
+      />}
+      <DiceToolbar
+        isOpen={isUIVisible && isDiceManagerOpen && !isOverlayOpen}
+        onAddDice={props.onAddDice}
+        onClearAllDice={props.onClearAllDice}
+        onOpenInventory={props.onOpenInventory}
+      />
+    </div>
+  )
 }

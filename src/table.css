@@ -1,0 +1,712 @@
+/* Shared table, sheet and calculator controls.
+   Fonts, corners, borders, depth, shadows and colors all come from the active theme
+   (src/themes/interfaceVariables.ts). Never write a literal one here. */
+:root {
+  --ds-ink: color-mix(in srgb, var(--color-background) 48%, black);
+  --ds-edge: color-mix(in srgb, var(--color-secondary) 65%, var(--color-surface));
+  --ds-line: color-mix(in srgb, var(--color-text-muted) 78%, var(--color-surface));
+  --ds-key: color-mix(in srgb, var(--color-surface) 82%, var(--color-secondary));
+  --ds-border: calc(var(--border-width) * 1px);
+  --ds-hairline: min(1px, var(--ds-border));
+  --ds-foot: 0 var(--depth) 0 var(--ds-ink), inset 0 min(2px, var(--depth)) 0 rgb(255 255 255 / 8%);
+  --ds-rise: 0 var(--depth) 0 var(--ds-ink), inset 0 min(2px, var(--depth)) 0 rgb(255 255 255 / 26%), inset 0 calc(var(--depth) * -4 / 3) 0 rgb(0 0 0 / 13%);
+}
+
+.theme-panel, .theme-hud, .ds-panel, .ds-page {
+  font-weight: 600;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.ds-title {
+  font: 600 1.625rem/1.12 var(--font-family-display);
+  color: var(--color-text-primary);
+}
+
+.ds-panel {
+  color: var(--color-text-primary);
+  background: var(--color-surface);
+  border: var(--ds-border) solid var(--ds-edge);
+  border-radius: var(--border-radius-lg);
+  box-shadow: var(--ds-foot), var(--shadow-md);
+}
+
+.ds-inset {
+  border-radius: var(--border-radius-md);
+  background: var(--color-background);
+  box-shadow: inset 0 0 0 var(--ds-hairline) var(--ds-edge);
+  color: var(--color-text-primary);
+}
+
+.ds-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  padding: .125rem .5rem;
+  border: var(--ds-hairline) solid var(--ds-edge);
+  border-radius: var(--border-radius-sm);
+  background: var(--color-background);
+  color: var(--color-text-secondary);
+  font-size: .75rem;
+  font-weight: 700;
+}
+
+.ds-notice {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  max-width: 100%;
+  padding: .5rem .875rem;
+  border: var(--ds-hairline) solid var(--ds-edge);
+  border-radius: var(--border-radius-md);
+  background: var(--color-surface);
+  color: var(--color-text-primary);
+  font-size: .875rem;
+}
+
+/* A picture you pick one of. Its check mark shows the choice where there is no border to. */
+.ds-choice {
+  overflow: hidden;
+  border: var(--ds-border) solid var(--ds-edge);
+  border-radius: var(--border-radius-md);
+  background: var(--color-background);
+  color: var(--color-text-primary);
+  text-align: left;
+}
+.ds-choice[aria-checked='true'] { border-color: var(--color-accent); }
+.ds-choice:disabled:not([aria-checked='true']) { opacity: .55; }
+
+.ds-scrim { background: rgb(0 0 0 / 60%); backdrop-filter: blur(4px); }
+
+.ds-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: .5rem;
+  min-height: 44px;
+  min-width: 44px;
+  padding: .5rem .875rem;
+  border: var(--ds-border) solid var(--ds-ink);
+  border-radius: var(--border-radius-md);
+  box-shadow: var(--ds-foot);
+  background: var(--ds-key);
+  color: var(--color-text-primary);
+  font: 800 1rem/1.15 var(--font-family-primary);
+  letter-spacing: -.015em;
+  text-align: center;
+  touch-action: manipulation;
+  user-select: none;
+}
+
+.ds-primary {
+  min-height: 52px;
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+  box-shadow: var(--ds-rise);
+  font-weight: 900;
+}
+
+.ds-light {
+  background: var(--color-text-primary);
+  color: var(--color-background);
+}
+
+/* With borders off there is no outline to see, so it takes the ordinary button fill instead. */
+.ds-outline {
+  border-color: var(--color-secondary);
+  background: color-mix(in srgb, var(--ds-key) calc(100% - min(1, var(--border-width)) * 100%), var(--color-surface));
+}
+
+.ds-quiet {
+  box-shadow: none;
+  background: transparent;
+  border-color: transparent;
+  color: var(--color-text-secondary);
+}
+
+.ds-label {
+  display: block;
+  margin-bottom: .375rem;
+  font: 800 .875rem/1.3 var(--font-family-primary);
+  color: var(--color-text-secondary);
+}
+
+.ds-field {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  min-height: 48px;
+  padding: .625rem .875rem;
+  border-radius: var(--border-radius-md);
+  border: var(--ds-border) solid var(--ds-line);
+  background: var(--color-background);
+  color: var(--color-text-primary);
+  font-size: 1rem;
+  font-weight: 700;
+  user-select: text;
+}
+
+/* The menu arrow takes its own room. */
+select.ds-field { padding-right: .375rem; text-overflow: ellipsis; }
+/* Menus sit side by side only where their longest label fits a wide typeface. */
+.ds-menus { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); gap: .75rem; }
+.ds-field::placeholder { color: var(--color-text-muted); font-weight: 600; }
+/* The ring stands in for the red border when a theme draws none. */
+.ds-field[aria-invalid='true'] { border-color: var(--color-error); box-shadow: inset 0 0 0 calc(2px - var(--ds-border)) var(--color-error); }
+.ds-field:focus, .ds-button:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
+.ds-button:disabled { opacity: .5; cursor: not-allowed; }
+.ds-button > svg { flex: none; }
+
+/* Rows that repeat many times over, such as dice in a formula. */
+.ds-compact { min-height: 2.25rem; min-width: 2.25rem; padding: .25rem .5rem; font-size: .875rem; }
+
+@media (hover: hover) {
+  .ds-button:not(:disabled):hover { filter: brightness(1.13); }
+  .ds-quiet:not(:disabled):hover { background-color: var(--ds-key); color: var(--color-text-primary); }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .ds-button { transition: transform .12s ease, box-shadow .12s ease, filter .12s ease; }
+  .ds-button:not(:disabled):active { transform: translateY(2px); box-shadow: none; }
+}
+:root {
+  --table-x: max(10px, env(safe-area-inset-left), env(safe-area-inset-right));
+  --table-y: max(10px, env(safe-area-inset-top));
+  --dock-y: max(14px, env(safe-area-inset-bottom));
+}
+
+/* The whole screen is the dice box. Controls float over it one by one, with nothing
+ * behind them, and leave every tap that misses them to the dice. */
+.table-controls { position: absolute; inset: var(--table-y) var(--table-x) var(--dock-y); pointer-events: none; }
+
+/* The player's own dice show through anything they roll under (HudFade). */
+.hud-piece { transition: opacity .22s ease; }
+.hud-piece[data-under]:not(:focus-visible, .table-menu-trigger[aria-expanded='true'], [data-dragging='true']) { opacity: .14; transition-duration: .08s; }
+
+.hud-button { width: 44px; padding: 0; pointer-events: auto; }
+.hud-button :is(svg, .theme-icon) { width: 22px; height: 22px; }
+.hud-toggle[data-hidden] { opacity: .6; }
+.table-controls .dice-rail { pointer-events: auto; }
+/* A player's color is theirs, not the theme's, so the initial on it is black on any of them. */
+.player-avatar {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: 50%;
+  color: black;
+  font-weight: 800;
+}
+.player-dot {
+  flex: none;
+  width: .75rem;
+  height: .75rem;
+  border-radius: 50%;
+  border: 1px solid color-mix(in srgb, var(--color-text-primary) 55%, transparent);
+}
+
+.table-rim {
+  display: var(--table-frame);
+  position: fixed;
+  z-index: 1;
+  inset: 0;
+  pointer-events: none;
+  box-shadow: inset 0 0 0 2px var(--ds-edge), inset 0 0 14px 1px var(--ds-ink), inset 0 0 60px rgb(0 0 0 / 22%);
+}
+
+.table-header { position: relative; z-index: 42; display: flex; align-items: flex-start; color: var(--color-text-primary); }
+.table-corner { display: flex; flex-direction: column; align-items: flex-end; gap: 10px; margin-left: auto; }
+.room-button { flex-direction: column; gap: 1px; font-size: .75rem; line-height: 1; font-variant-numeric: tabular-nums; }
+.room-button :is(svg, .theme-icon) { width: 18px; height: 18px; }
+.room-status {
+  font-size: .875rem;
+  font-weight: 900;
+  color: var(--color-text-secondary);
+  background: var(--color-surface);
+  border-radius: var(--border-radius-md);
+  padding: 7px 10px;
+}
+
+/* The trigger stays put as the sidebar slides in beneath it, and becomes its close button. */
+.table-menu-trigger { position: relative; z-index: 2; }
+.table-menu-backdrop { position: fixed; inset: 0; z-index: 1; }
+.table-menu {
+  position: fixed;
+  inset: 0 auto 0 0;
+  z-index: 1;
+  width: min(288px, 82vw);
+  padding: var(--table-y) .75rem var(--dock-y) var(--table-x);
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  border-width: 0 var(--ds-border) 0 0;
+  border-radius: 0 var(--border-radius-lg) var(--border-radius-lg) 0;
+  box-shadow: var(--shadow-lg);
+}
+.table-menu img {
+  width: 150px;
+  height: 44px;
+  margin: 0 0 .75rem 56px;
+  filter: drop-shadow(0 2px 0 var(--ds-ink));
+  user-select: none;
+}
+
+.table-menu button {
+  display: flex;
+  align-items: center;
+  gap: .875rem;
+  width: 100%;
+  min-height: 46px;
+  padding: .625rem;
+  font-weight: 800;
+  border-radius: var(--border-radius-sm);
+}
+.table-menu :is(svg, .theme-icon) { flex: none; width: 21px; height: 21px; stroke-width: 2.3; color: var(--color-accent); }
+.table-menu button:is(:hover, :focus-visible) { background: var(--ds-key); }
+
+.table-dock {
+  position: absolute;
+  inset: auto 0 0;
+  z-index: 40;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: clamp(6px, 2.4vw, 12px);
+}
+.table-dock .ds-primary { pointer-events: auto; min-height: 48px; min-width: 88px; font: 600 1.2rem/1 var(--font-family-display); gap: .375rem; white-space: nowrap; }
+.table-dock button[aria-expanded='true'] { color: var(--color-accent); }
+.table-dock button[aria-pressed='true'] { background: var(--color-text-primary); color: var(--color-background); }
+@media (max-width: 370px) {
+  .table-dock .ds-primary { padding-inline: .5rem; font-size: 1.0625rem; }
+}
+
+.room-tabs { display: grid; grid-template-columns: 1fr 1fr; margin-bottom: 1rem; border-bottom: var(--ds-border) solid var(--ds-line); }
+.room-tabs button {
+  min-height: 44px;
+  margin-bottom: calc(var(--ds-border) * -1);
+  border-bottom: 3px solid transparent;
+  font-weight: 900;
+  color: var(--color-text-secondary);
+}
+.room-tabs button[aria-pressed='true'] { border-color: var(--color-accent); color: var(--color-text-primary); }
+.room-tabs button:focus-visible { outline: 2px solid var(--color-accent); outline-offset: -2px; border-radius: var(--border-radius-sm); }
+[data-short-view] .room-tabs { margin-bottom: .5rem; }
+.sheet-header button { padding: .5rem; }
+.ds-sheet {
+  color: var(--color-text-primary);
+  background: var(--color-surface);
+  border: solid var(--ds-edge);
+  border-width: var(--ds-border) var(--ds-border) 0;
+  border-radius: var(--border-radius-lg) var(--border-radius-lg) 0 0;
+  box-shadow: var(--shadow-lg);
+}
+.ds-compact-sheet {
+  width: min(100%, 456px);
+  margin-inline: auto;
+}
+.ds-compact-sheet .sheet-header { padding-inline: 18px 10px; }
+.ds-compact-sheet .sheet-header:has([aria-label='Back']) { padding-left: 10px; }
+.ds-compact-sheet [data-sheet-content] {
+  padding: 8px clamp(12px, 4.5vw, 20px) max(22px, env(safe-area-inset-bottom));
+  scrollbar-width: thin;
+  scrollbar-color: var(--ds-line) transparent;
+}
+@media (min-width: 980px) {
+  .ds-compact-sheet { margin-right: var(--table-x); }
+}
+@media (max-height: 610px) {
+  .ds-compact-sheet .sheet-header { padding-bottom: 0; }
+  .ds-compact-sheet [data-sheet-content] { padding-bottom: max(14px, env(safe-area-inset-bottom)); }
+}
+[data-short-view]:has(form .ds-field) .sheet-handle { display: none; }
+[data-short-view] .sheet-header { padding-bottom: 0; }
+[data-short-view] .roll-name-preview { display: flex; align-items: center; gap: 8px; padding: 4px 10px; }
+[data-short-view] .roll-name-preview p { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+[data-short-view] .roll-name-preview div { flex-shrink: 0; max-width: 100%; }
+[data-short-view] .ds-label { margin-bottom: 2px; }
+[data-short-view] .ds-field:focus { outline-offset: 0; }
+[data-short-view] .room-fields { gap: 8px; }
+[data-short-view] form.roll-editor { gap: 8px; }
+[data-short-view] [data-sheet-content] { padding-block: 6px max(12px, env(safe-area-inset-bottom)); }
+/* Hangs from the top edge, between the two corners. */
+.table-result {
+  position: absolute;
+  top: 0;
+  inset-inline: 54px;
+  margin-inline: auto;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  width: fit-content;
+  max-width: min(392px, 100% - 108px);
+  pointer-events: none;
+}
+.result-ticket {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  max-width: 100%;
+  min-width: 64px;
+  min-height: 44px;
+  padding-inline: 20px;
+  pointer-events: auto;
+  touch-action: manipulation;
+  user-select: none;
+}
+/* Nothing sits behind the number, so it carries its own edge over dice and scenery. */
+.ticket-score, .ticket-name, .result-ticket > svg {
+  --halo: var(--color-surface);
+  text-shadow: 2px 0 var(--halo), -2px 0 var(--halo), 0 2px var(--halo), 0 -2px var(--halo),
+    1.5px 1.5px var(--halo), -1.5px 1.5px var(--halo), 1.5px -1.5px var(--halo), -1.5px -1.5px var(--halo),
+    0 0 6px var(--halo), 0 2px 10px var(--halo);
+}
+/* Two-line names are clipped to their box. Give the edge room inside it. */
+.ticket-name > .line-clamp-2 { padding: 3px 6px; margin: -3px -6px; }
+.ticket-score {
+  font: 600 3rem/1 var(--font-family-display);
+  color: var(--color-accent);
+  font-variant-numeric: tabular-nums;
+}
+.ticket-score[data-long] { font-size: 1.75rem; overflow-wrap: anywhere; }
+.result-ticket > svg { position: absolute; top: 17px; right: 2px; color: var(--color-text-primary); filter: drop-shadow(0 0 1px var(--halo)) drop-shadow(0 0 1px var(--halo)) drop-shadow(0 0 2px var(--halo)); }
+.ticket-name {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  color: var(--color-text-primary);
+  font: 600 1rem/1.2 var(--font-family-display);
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.ticket-edited { color: var(--color-accent); }
+.result-filter {
+  max-width: 100%;
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  font-size: .8rem;
+  background: var(--color-surface);
+  border-radius: var(--border-radius-md);
+}
+.result-filter span { padding: .4rem .75rem; color: var(--color-text-secondary); }
+.result-filter button { flex-shrink: 0; font-size: .875rem; padding: .5rem; }
+.result-breakdown {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  max-width: 100%;
+  gap: 4px;
+  color: var(--color-text-secondary);
+  font: 600 .875rem/1 var(--font-family-primary);
+}
+.result-breakdown > span {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  white-space: nowrap;
+  padding-inline: 7px;
+  background: var(--color-surface);
+  border: var(--ds-hairline) solid var(--ds-edge);
+  border-radius: var(--border-radius-sm);
+}
+/* Centre the capitals themselves, not the line box with its spare room above and below. */
+.result-breakdown > span > * { text-box: trim-both cap alphabetic; }
+.roll-reset { position: relative; gap: 6px; pointer-events: auto; }
+.roll-reset::after { content: ''; position: absolute; inset: -4px; }
+.roll-notice { padding: 4px 12px; font-size: .875rem; line-height: 1.25rem; text-align: center; }
+.result-breakdown [data-dropped='true'] { opacity: .72; text-decoration: line-through; }
+.result-breakdown :is(strong, b) { font-weight: 900; }
+.result-breakdown strong { color: var(--color-text-primary); font-variant-numeric: tabular-nums; }
+/* Hold room for two digits until they land, so the row does not shuffle along as each type does. */
+.result-breakdown [data-moving] strong { min-width: 2ch; text-align: center; }
+.result-breakdown b { color: var(--color-accent); }
+@media (max-height: 545px) {
+  .ticket-score { font-size: 2.25rem; }
+  .result-ticket > svg { top: 11px; }
+}
+.roll-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+.roll-editor .ds-quiet { padding: 6px; font-size: .95rem; }
+
+/* The calculator is one fixed size. Sizes come from the sheet, never from what is typed. */
+.roll-calculator { height: 100%; gap: 10px; }
+.roll-calculator > * { flex: none; min-width: 0; }
+.roll-editor .ds-inset.expression {
+  flex: 1 1 150px;
+  min-height: 104px;
+  display: flex;
+  flex-direction: column;
+  padding: 6px;
+  box-shadow: inset 0 0 0 var(--ds-border) var(--ds-line);
+}
+.term-strip {
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  align-content: safe center;
+  gap: 4px 2px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  padding: 2px 4px;
+  overscroll-behavior: contain;
+}
+.term-strip[data-long] { gap: 3px 1px; mask-image: linear-gradient(transparent, #000 7px calc(100% - 7px), transparent); }
+.term-strip[data-long] .roll-term { height: 34px; min-width: 24px; font-size: 1rem; }
+.term-strip[data-long] .roll-term:not([data-kind='string']) { min-width: 34px; padding-inline: 6px; }
+.term-strip[data-long] .roll-term > svg { width: 16px; height: 16px; }
+.term-empty { font-weight: 700; color: var(--color-text-secondary); }
+.expression-status { flex: none; display: flex; align-items: center; height: 44px; padding-left: 6px; }
+.expression-status p { flex: 1; min-width: 0; max-height: 100%; overflow-y: auto; font-size: .875rem; line-height: 1.3; color: var(--color-text-secondary); }
+.expression-status p[data-problem] { font-weight: 700; color: var(--color-text-primary); }
+.roll-source { display: flex; align-items: center; gap: 4px; height: 48px; }
+.roll-source > span { min-width: 1.25em; text-align: center; }
+
+.roll-term {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 28px;
+  height: 42px;
+  gap: 4px;
+  flex: none;
+  color: var(--color-text-primary);
+  font: 600 1.35rem/1 var(--font-family-display);
+  border-radius: var(--border-radius-sm);
+  white-space: nowrap;
+  touch-action: manipulation;
+}
+.roll-term:not([data-kind='string']) {
+  min-width: 44px;
+  padding-inline: 8px;
+  font-size: 1.125rem;
+  background: var(--color-surface);
+  box-shadow: inset 0 0 0 var(--ds-border) var(--color-secondary), var(--ds-foot);
+}
+.roll-term[aria-current],
+.roll-term[aria-pressed='true'] { background: var(--color-text-primary); color: var(--color-background); box-shadow: var(--ds-foot); }
+.roll-term:focus-visible { outline: 2px solid var(--color-accent); }
+.term-caret, .roll-term { scroll-margin-block: 14px; }
+.term-caret { flex: none; width: 2px; height: 24px; background: var(--color-accent); margin-left: 5px; }
+.choose-source { flex: 1; min-width: 0; padding: 5px 9px; justify-content: flex-start; }
+.choose-source > svg { flex-shrink: 0; }
+.choose-source svg:last-child { margin-left: auto; }
+.roll-pad {
+  display: grid;
+  grid-template: repeat(5, minmax(0, 1fr)) / repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+.roll-calculator > .roll-pad { flex: 5 1 270px; min-height: 234px; }
+.pad-pages { grid-area: 1 / 1 / 2 / 4; display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; padding: 4px; border-radius: var(--border-radius-md); background: var(--color-background); }
+.pad-pages .ds-button { min-height: 0; min-width: 0; padding: 0; border-color: transparent; border-radius: var(--border-radius-sm); background: transparent; box-shadow: none; color: var(--color-text-secondary); }
+.pad-pages .ds-button[aria-pressed='true'] { background: var(--color-text-primary); color: var(--color-background); }
+.pad-key { min-height: 0; min-width: 0; padding: 0; font: 600 1.5rem/1 var(--font-family-display); }
+.die-key { flex-direction: column; gap: 3px; font-size: 1.125rem; }
+.pad-op, .pad-clear { color: var(--color-accent); background: var(--color-background); }
+.pad-clear { grid-area: 1 / 4; }
+.pad-back { grid-area: 2 / 4; }
+.pad-multiply { grid-area: 3 / 4; }
+.pad-subtract { grid-area: 4 / 4; }
+.pad-add { grid-area: 5 / 4; }
+.pad-open { grid-area: 5 / 1; }
+.pad-close { grid-area: 5 / 3; }
+.pad-page {
+  grid-area: 2 / 1 / 6 / 4;
+  display: grid;
+  grid-template: repeat(4, minmax(0, 1fr)) / repeat(3, minmax(0, 1fr));
+  gap: inherit;
+  pointer-events: none;
+}
+.pad-page > * { pointer-events: auto; }
+.pad-dice { grid-area: 1 / 1 / 4 / 4; display: grid; grid-template: repeat(2, minmax(0, 1fr)) / repeat(3, minmax(0, 1fr)); gap: inherit; }
+.pad-center { grid-area: 4 / 2; flex-direction: row; }
+.pad-rules { grid-area: 2 / 1 / 6 / 5; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.pad-rules > :last-child { grid-column: 1 / -1; }
+.pad-empty { grid-row: 1 / -1; place-self: center; font-weight: 700; color: var(--color-text-secondary); }
+.rule-key { gap: 0; min-height: 0; min-width: 0; padding: 0; align-items: stretch; overflow: hidden; }
+.rule-key > button { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; align-content: center; gap: 0 6px; flex: 0 0 40px; min-width: 0; }
+.rule-key > button:first-child { flex: 1; padding-inline: 4px; font-size: .875rem; }
+.rule-key strong { font: 600 1.25rem/1 var(--font-family-display); }
+.rule-key[data-on] { background: var(--color-text-primary); color: var(--color-background); }
+.rule-key > button:disabled { opacity: .4; }
+/* Pages trade places in the same cells. `inert` alone decides which can be tapped, so a
+ * fast tap right after a switch never waits for the fade. */
+.roll-pad > [inert] { opacity: 0; }
+@media (prefers-reduced-motion: no-preference) {
+  .roll-pad > .pad-page, .roll-pad > .pad-op { transition: opacity .16s ease, scale .16s ease; }
+  .roll-pad > .pad-page[inert] { scale: .97; }
+}
+.roll-commit { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.roll-commit .ds-button { padding-inline: 4px; }
+.set-tile { position: relative; flex-direction: column; gap: 3px; padding: 7px 5px; }
+.set-tile > svg:last-child { position: absolute; top: 8px; right: 8px; stroke-width: 3; }
+.set-tile > svg:first-child { margin-block: 5px; }
+/* These pictures carry their own dark backdrop, so it becomes a coin that shows on any color. */
+.set-tile img { height: 60px; width: 60px; object-fit: contain; border-radius: 50%; }
+.owned-tile { position: relative; min-width: 0; flex-direction: column; gap: 4px; padding: 8px; }
+.owned-tile > span { width: 100%; overflow-wrap: anywhere; }
+.owned-tile > span:first-child { max-width: 112px; border-radius: var(--border-radius-sm); background: var(--color-background); }
+[data-testid='roll-dice-picker'] { margin-inline: 0; }
+@media (max-height: 670px), (max-width: 359px) {
+  .roll-editor, .roll-calculator { gap: 7px; }
+  .calculator-sheet .sheet-header { padding-top: 0; }
+  .calculator-sheet [data-sheet-content] { padding-top: 3px; }
+  .roll-pad { gap: 6px; }
+  .roll-source { height: 44px; }
+  .roll-term > svg { display: none; }
+  .roll-term:not([data-kind='string']) { padding-inline: 6px; font-size: 1rem; }
+  .die-key { font-size: 1rem; }
+  .rule-key > button { flex-basis: 34px; }
+  .rule-key > button:first-child { font-size: .8125rem; }
+  .roll-editor .ds-quiet, .roll-editor .choose-source { font-size: .875rem; padding-inline: 5px; }
+  .roll-commit .ds-button { gap: 4px; font-size: .9375rem; }
+}
+/* On its side a phone has width instead, so the keypad moves beside the formula. */
+@media (max-height: 545px) and (min-width: 600px) {
+  .calculator-sheet:has(.roll-calculator) { width: min(100%, 780px); }
+  .roll-calculator { display: grid; grid-template: minmax(0, 1fr) auto auto / minmax(0, 1fr) minmax(0, 1.1fr); gap: 7px 12px; }
+  .roll-calculator > .roll-pad { grid-area: 1 / 2 / 4 / 3; min-height: 0; }
+  .roll-calculator > .sr-only { position: absolute; }
+  .die-key { flex-direction: row; }
+}
+.roll-library [data-sheet-content] { padding: 4px 18px max(22px, env(safe-area-inset-bottom)); }
+.roll-library [role='tablist'] { padding-bottom: 10px; }
+.roll-library [role='tab'] { font-weight: 900; }
+.roll-library [role='tab'][aria-selected='true'] { background: var(--color-text-primary); color: var(--color-background); }
+.roll-library [role='tab'][aria-selected='false'] { background: var(--ds-key); color: var(--color-text-secondary); }
+.roll-library [role='tabpanel'] > .flex > .ds-button { padding-inline: .625rem; }
+.library-empty { display: grid; justify-items: center; padding-block: 44px; gap: 12px; font-size: 1.125rem; font-weight: 800; }
+.library-search { display: flex; gap: 10px; padding-inline: 14px; align-items: center; }
+.library-search input { flex: 1; min-width: 0; height: 48px; background: transparent; font-weight: 700; }
+.library-search input::placeholder { color: var(--color-text-secondary); }
+.saved-recipe { display: flex; flex-direction: column; gap: 10px; padding: 14px; overflow-wrap: anywhere; min-width: 0; position: relative; }
+.saved-recipe h3 { font: 600 1.375rem/1.15 var(--font-family-display); }
+.saved-recipe .ds-button { min-height: 44px; padding: 6px 10px; }
+.saved-recipe .ds-button.ds-quiet { padding: 6px; }
+.saved-recipe > div:has([data-roll-action]) { margin-top: auto; }
+.recipe-options { display: grid; gap: 7px; padding: 12px; font-size: .875rem; border-radius: var(--border-radius-md); }
+@media (max-width: 360px) {
+  .roll-library [data-sheet-content] { padding-inline: 12px; }
+  .roll-library [role='tabpanel'] > .flex .ds-button { font-size: .9rem; padding-inline: .375rem; }
+}
+
+.table-sizes, .arena-choices { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.table-sizes .ds-button, .arena-choices .ds-button { min-width: 0; padding-inline: 2px; font-size: .875rem; line-height: 1.15; }
+.table-sizes .ds-button { flex-direction: column; gap: 6px; padding-block: 10px; }
+.table-sizes .ds-button[aria-checked='true'], .arena-choices .ds-button[aria-checked='true'] { opacity: 1; }
+.dice-rail {
+  --rail-base: calc(var(--dock-y) + 60px);
+  left: var(--table-x);
+  width: 92px;
+  bottom: var(--rail-base);
+  max-height: calc(100dvh - var(--rail-base) - var(--table-y) - 52px);
+}
+.dice-rail-scroll { gap: 7px; scrollbar-width: none; padding-block: 4px; }
+.rail-die {
+  display: grid;
+  grid-template-columns: 48px 44px;
+  background: var(--color-surface);
+  border-radius: var(--border-radius-md);
+  box-shadow: var(--ds-foot);
+}
+.rail-slot.ds-button {
+  padding: 0;
+  flex-direction: column;
+  gap: 0;
+  height: 48px;
+  font: 600 .9375rem/1 var(--font-family-display);
+  border-color: var(--ds-edge);
+  border-radius: var(--border-radius-md) var(--border-radius-sm) var(--border-radius-sm) var(--border-radius-md);
+  box-shadow: none;
+}
+.rail-star { display: grid; place-items: center; color: var(--color-text-secondary); border-radius: var(--border-radius-md); }
+.rail-star[data-has-favorites='true'] { color: var(--color-accent); }
+.rail-star[aria-expanded='true'] { background: var(--color-accent); color: var(--color-on-accent); }
+.rail-inventory, .rail-trash { padding: 0; width: 100%; font-size: .9375rem; gap: .25rem; }
+.rail-trash { color: var(--color-accent); background: var(--color-surface); border-color: var(--color-accent); }
+.rail-trash[data-dragging='true'] { background: var(--color-accent); color: var(--color-on-accent); border-style: dashed; }
+@media (max-width: 640px) {
+  .table-result[data-rail] { left: 98px; max-width: calc(100% - 152px); }
+}
+@media (max-height: 620px) {
+  .dice-rail-scroll { gap: 5px; }
+  .rail-slot.ds-button { height: 44px; font-size: .875rem; }
+}
+/* A phone on its side has no height to spare, so the dice pair up and the score moves over. */
+@media (max-height: 545px) {
+  .dice-rail { width: 189px; }
+  .table-result[data-rail] { left: 197px; max-width: min(392px, 100% - 251px); }
+}
+
+.history-ticket, .settings-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  text-align: left;
+}
+.history-ticket > strong {
+  color: var(--color-accent);
+  font: 600 2rem/1.05 var(--font-family-display);
+  border-left: var(--ds-border) dashed var(--ds-edge);
+  padding-left: 12px;
+  max-width: 6em;
+  overflow-wrap: anywhere;
+}
+.history-face {
+  display: flex;
+  max-width: 100%;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 10px;
+  border-radius: var(--border-radius-sm);
+  color: var(--color-text-secondary);
+  background: var(--color-surface);
+  font: 700 .875rem/1.25 var(--font-family-primary);
+}
+.history-face strong { font-size: 1.125rem; color: var(--color-text-primary); }
+.settings-row {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  padding: 14px;
+  gap: 12px;
+  overflow-wrap: anywhere;
+}
+.settings-row small {
+  display: block;
+  font-size: .85rem;
+  font-weight: 600;
+  line-height: 1.35;
+  margin-top: 3px;
+  color: var(--color-text-secondary);
+}
+.settings-switch {
+  background: var(--color-background);
+  width: 46px;
+  height: 28px;
+  border-radius: var(--border-radius-md);
+  padding: 4px;
+}
+.settings-switch::after {
+  content: '';
+  display: block;
+  border-radius: calc(var(--border-radius-md) - 4px);
+  width: 20px;
+  height: 20px;
+  background: var(--color-text-primary);
+}
+.settings-row[aria-checked='true'] .settings-switch { background: var(--color-accent); }
+.settings-row[aria-checked='true'] .settings-switch::after { margin-left: auto; background: var(--color-on-accent); }
+.theme-choice { grid-template-columns: 54px minmax(0, 1fr) auto; }
+.theme-choice[aria-pressed='true'] { border-color: var(--color-accent); background: var(--color-background); }
+.theme-choice > svg { justify-self: center; }
+.theme-active { display: grid; justify-items: center; font-size: .875rem; color: var(--color-accent); }

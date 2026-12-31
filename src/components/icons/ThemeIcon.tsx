@@ -20,8 +20,8 @@ import { getBundledIconMarkup } from '../../themes/bundledIcons'
 export interface ThemeIconProps {
   /** Theme asset URL, e.g. `/icons/default/shop.svg`. */
   src: string
-  /** Accessible label. Buttons already carry an `aria-label`, so this is the alt text. */
-  label: string
+  /** Alt text. Leave it out where the button already says it in words. */
+  label?: string
   /** Sizing classes for the icon box, e.g. `w-5 h-5`. */
   className?: string
   style?: React.CSSProperties
@@ -36,13 +36,14 @@ export const ThemeIcon = memo(function ThemeIcon({
   const markup = getBundledIconMarkup(src)
 
   if (markup === null) {
-    return <img src={src} alt={label} className={className} style={style} />
+    return <img src={src} alt={label ?? ''} className={className} style={style} />
   }
 
   return (
     <span
-      role="img"
+      role={label && 'img'}
       aria-label={label}
+      aria-hidden={label ? undefined : true}
       data-theme-icon={src}
       className={className ? `theme-icon ${className}` : 'theme-icon'}
       style={style}

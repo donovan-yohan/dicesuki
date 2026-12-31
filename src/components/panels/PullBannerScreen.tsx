@@ -1,3 +1,4 @@
+import { X } from 'lucide-react'
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { DiceShape } from '../../types/diceShape'
 import type {
@@ -360,7 +361,7 @@ export function PullBannerScreen({
         style={{ backgroundColor: 'var(--color-background)' }}
       >
         <div className="max-w-md">
-          <h2 id="pull-auth-lost-title" className="text-2xl font-bold">
+          <h2 id="pull-auth-lost-title" className="ds-title">
             Sign in to continue
           </h2>
           <p className="mt-3" style={{ color: 'var(--color-text-secondary)' }}>
@@ -369,7 +370,7 @@ export function PullBannerScreen({
           </p>
           <button
             type="button"
-            className="mt-5 min-h-11 rounded-md px-4 font-bold"
+            className="ds-button ds-primary mt-5"
             onClick={() => void signIn()}
           >
             Sign in with Discord
@@ -389,11 +390,11 @@ export function PullBannerScreen({
         style={{ backgroundColor: 'var(--color-background)' }}
       >
         <div className="max-w-md">
-          <h2 className="text-2xl font-bold">Restore your pull</h2>
+          <h2 className="ds-title">Restore your pull</h2>
           <p className="mt-3">{flow.state.message}</p>
           <button
             type="button"
-            className="mt-5 min-h-11 px-4"
+            className="ds-button ds-primary mt-5"
             onClick={() => void flow.retryRestore()}
           >
             Retry restoring pull
@@ -450,13 +451,13 @@ export function PullBannerScreen({
         style={{ backgroundColor: 'var(--color-background)' }}
       >
         <div className="max-w-md">
-          <h2 className="text-2xl font-bold">Restoring your dice…</h2>
+          <h2 className="ds-title">Restoring your dice…</h2>
           {flow.inventoryRefreshError ? (
             <>
               <p role="alert" className="mt-3">
                 Your pull is safe, but the inventory view could not refresh.
               </p>
-              <button type="button" className="mt-5 min-h-11 px-4" onClick={flow.clearReveal}>
+              <button type="button" className="ds-button mt-5" onClick={flow.clearReveal}>
                 Back to Banners
               </button>
             </>
@@ -472,7 +473,7 @@ export function PullBannerScreen({
 
   return (
     <div
-      className="flex min-h-0 flex-1 flex-col overflow-hidden"
+      className="flex min-h-0 flex-1 flex-col overflow-hidden short:flex-row"
       style={{
         color: 'var(--color-text-primary)',
         backgroundColor: 'var(--color-background)',
@@ -486,7 +487,7 @@ export function PullBannerScreen({
             role="tab"
             aria-selected={activeClass === 'standard'}
             aria-controls={standardBannerPanelId}
-            className="min-h-11 rounded-md border"
+            className={`ds-button text-sm ${activeClass === 'standard' ? 'ds-light' : ''}`}
             onClick={() => setActiveClass('standard')}
           >
             Standard
@@ -497,7 +498,7 @@ export function PullBannerScreen({
             role="tab"
             aria-selected={activeClass === 'premium'}
             aria-controls={premiumBannerPanelId}
-            className="min-h-11 rounded-md border"
+            className={`ds-button text-sm ${activeClass === 'premium' ? 'ds-light' : ''}`}
             onClick={() => setActiveClass('premium')}
           >
             Premium · Coming soon
@@ -533,7 +534,7 @@ export function PullBannerScreen({
                   <PullDicePreview dice={[featuredDie]} deviceTier={deviceTier} mode="hero" />
                 )}
               </div>
-              <h2 id="standard-banner-heading" className="mt-4 text-2xl font-bold">
+              <h2 id="standard-banner-heading" className="ds-title mt-4">
                 Permanent collection
               </h2>
               <p style={{ color: 'var(--color-text-secondary)' }}>
@@ -561,12 +562,12 @@ export function PullBannerScreen({
                   <p role="alert">{flow.state.error}</p>
                 )}
                 {flow.state.stage === 'prepare' && (
-                  <button type="button" className="mt-2 min-h-11 underline" onClick={retryPrepare}>
+                  <button type="button" className="ds-button mt-2" onClick={retryPrepare}>
                     Try pull again
                   </button>
                 )}
                 {flow.state.stage === 'restore' && (
-                  <button type="button" className="mt-2 min-h-11 underline" onClick={() => void flow.retryRestore()}>
+                  <button type="button" className="ds-button mt-2" onClick={() => void flow.retryRestore()}>
                     Retry restoring pull
                   </button>
                 )}
@@ -581,14 +582,15 @@ export function PullBannerScreen({
 
       <footer
         data-testid="pull-cta-footer"
-        className="shrink-0 border-t p-4"
+        className="shrink-0 border-t p-4 short:w-1/2 short:overflow-y-auto short:border-t-0"
         style={{
           backgroundColor: 'var(--color-surface)',
           borderColor: 'var(--color-text-muted)',
         }}
       >
         <div className="mx-auto max-w-3xl">
-          <div className="mb-3 flex min-h-11 items-center justify-between gap-3 text-sm">
+          {/* The shop header shows these too, so a small phone can spare the row. */}
+          <div className="mb-3 flex min-h-11 items-center justify-between gap-3 text-sm [@media(max-height:600px)]:hidden">
             {walletLoading || (walletStale && authStatus === 'authenticated') ? (
               <span aria-label="Loading balances" className="animate-pulse">Loading balances…</span>
             ) : (
@@ -605,8 +607,7 @@ export function PullBannerScreen({
           */}
           <button
             type="button"
-            className="mb-3 min-h-11 w-full rounded-md border text-sm font-semibold underline"
-            style={{ borderColor: 'var(--color-text-muted)' }}
+            className="ds-button ds-outline mb-3 w-full text-sm"
             onClick={() => setDetailsOpen(true)}
           >
             Banner details: odds, pity &amp; pool
@@ -621,23 +622,10 @@ export function PullBannerScreen({
                 <button
                   key={cta.pullCount}
                   type="button"
-                  className="min-h-11 rounded-md border px-3 py-2 text-sm font-bold"
+                  className={`ds-button text-sm ${cta.pullCount === 10 ? 'ds-primary' : ''}`}
                   disabled={disabled}
                   aria-label={locked ? `Pull ${cta.pullCount}, coming soon` : cta.label}
                   onClick={() => handleCta(cta)}
-                  style={{
-                    borderColor: disabled ? 'var(--color-text-muted)' : 'var(--color-accent)',
-                    // The x10 CTA is accent-filled, the rest sit on the page
-                    // background — each needs its own legible label colour.
-                    color: disabled
-                      ? 'var(--color-text-muted)'
-                      : cta.pullCount === 10
-                        ? 'var(--color-on-accent)'
-                        : 'var(--color-text-primary)',
-                    backgroundColor: cta.pullCount === 10 && !disabled
-                      ? 'var(--color-accent)'
-                      : 'var(--color-background)',
-                  }}
                 >
                   {locked
                     ? 'Coming soon'
@@ -651,7 +639,7 @@ export function PullBannerScreen({
           {activeClass === 'standard' && ctas.some(cta => cta.kind === 'insufficient') && (
             <button
               type="button"
-              className="mt-2 min-h-11 text-sm underline"
+              className="ds-button ds-quiet mt-2 w-full text-sm"
               onClick={() => {
                 const unaffordable = [...ctas].reverse().find(cta => cta.kind === 'insufficient')
                 if (unaffordable) setInsufficientCount(unaffordable.pullCount)
@@ -693,13 +681,13 @@ export function PullBannerScreen({
             {conversionError && <p role="alert">{conversionError}</p>}
             <button
               type="button"
-              className="min-h-11 rounded-md px-4 font-bold"
+              className="ds-button ds-primary"
               onClick={() => void convertAndPull()}
               disabled={converting}
             >
               {converting ? 'Converting…' : 'Convert & pull'}
             </button>
-            <button type="button" className="min-h-11" onClick={() => setConvertCount(null)}>
+            <button type="button" className="ds-button ds-quiet" onClick={() => setConvertCount(null)}>
               Cancel
             </button>
           </div>
@@ -718,7 +706,7 @@ export function PullBannerScreen({
           {tickets >= 1 && (
             <button
               type="button"
-              className="min-h-11"
+              className="ds-button ds-primary"
               onClick={() => {
                 setInsufficientCount(null)
                 const one = ctas[0]
@@ -728,7 +716,7 @@ export function PullBannerScreen({
               Pull ×1 instead
             </button>
           )}
-          <button type="button" className="min-h-11" onClick={() => setInsufficientCount(null)}>
+          <button type="button" className="ds-button ds-quiet" onClick={() => setInsufficientCount(null)}>
             Back
           </button>
         </div>
@@ -835,8 +823,7 @@ function BannerDetailsModal({
 
   return (
     <div
-      className="fixed inset-0 z-[80] flex items-center justify-center p-4"
-      style={{ backgroundColor: 'rgba(0, 0, 0, 0.72)' }}
+      className="ds-scrim fixed inset-0 z-[80] flex items-center justify-center p-4"
       onMouseDown={onClose}
     >
       <section
@@ -845,17 +832,13 @@ function BannerDetailsModal({
         aria-modal="true"
         aria-labelledby="banner-details-title"
         tabIndex={-1}
-        className="max-h-full w-full max-w-lg overflow-y-auto rounded-lg border p-5"
-        style={{
-          backgroundColor: 'var(--color-surface)',
-          borderColor: 'var(--color-text-muted)',
-        }}
+        className="ds-panel max-h-full w-full max-w-lg overflow-y-auto p-5"
         onMouseDown={event => event.stopPropagation()}
       >
         <div className="flex items-center justify-between gap-3">
-          <h2 id="banner-details-title" className="text-xl font-bold">Banner details</h2>
-          <button type="button" className="min-h-11 min-w-11" onClick={onClose} aria-label="Close banner details">
-            ×
+          <h2 id="banner-details-title" className="ds-title">Banner details</h2>
+          <button type="button" className="ds-button ds-quiet" onClick={onClose} aria-label="Close banner details">
+            <X />
           </button>
         </div>
 

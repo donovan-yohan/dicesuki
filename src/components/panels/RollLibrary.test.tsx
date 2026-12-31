@@ -29,7 +29,7 @@ it('group search/move/remove keeps personal identity/formula/revision and duplic
  const roll={id:'personal',createdAt:1,updatedAt:4,name:'Lucky',flatBonus:3,dice:[{id:'d',type:'d6' as const,quantity:2,perDieBonus:0}]}
  useSavedRollsStore.setState({savedRolls:[roll]});render(<SavedRollsPanel isOpen onClose={()=>{}}/>)
  fireEvent.click(screen.getByRole('button',{name:'New group'}));fireEvent.change(screen.getByLabelText('Group name'),{target:{value:'Combat'}});fireEvent.click(screen.getByRole('button',{name:'Save'}))
- fireEvent.click(screen.getByText('More'));fireEvent.click(screen.getByRole('button',{name:'Move to group'}));const group=useRollLibraryStore.getState().data.groups[0]
+ fireEvent.click(screen.getByRole('button',{name:'More actions for Lucky'}));fireEvent.click(screen.getByRole('button',{name:'Move to group'}));const group=useRollLibraryStore.getState().data.groups[0]
  fireEvent.change(screen.getByLabelText('Destination group'),{target:{value:group.id}});fireEvent.click(screen.getByRole('button',{name:'Apply'}))
  expect(within(screen.getByRole('region',{name:'Combat group'})).getByRole('button',{name:'Roll Lucky'})).toBeInTheDocument()
  fireEvent.click(screen.getByText('Remove group'));expect(useSavedRollsStore.getState().savedRolls).toEqual([roll]);expect(useRollLibraryStore.getState().data.memberships.personal).toBeUndefined()

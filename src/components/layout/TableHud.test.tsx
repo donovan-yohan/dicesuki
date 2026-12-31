@@ -1,11 +1,12 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ThemeContext } from '../../contexts/ThemeContext'
 import { useInventoryStore } from '../../store/useInventoryStore'
 import { ICONLESS_THEME } from '../../test/themeFixtures'
+import { THEME_REGISTRY } from '../../themes/registry'
 import { defaultTheme, type Theme } from '../../themes/tokens'
 import { TableHud, type TableHudProps } from './TableHud'
-import { getDiceToolbarLane } from './hudLayout'
+import { useMultiplayerStore, SOLO_WORKER_SERVER_URL } from '../../store/useMultiplayerStore'
 
 function renderHud(overrides: Partial<TableHudProps> = {}, theme: Theme = defaultTheme) {
   const handlers = {
@@ -13,12 +14,13 @@ function renderHud(overrides: Partial<TableHudProps> = {}, theme: Theme = defaul
     onOpenDiceManager: vi.fn(),
     onOpenSavedRolls: vi.fn(),
     onOpenHistory: vi.fn(),
-    onOpenPlayerPanel: vi.fn(),
+    onRoomAction: vi.fn(),
     onOpenSettings: vi.fn(),
     onOpenShop: vi.fn(),
     onRotateView: vi.fn(),
     onToggleMotion: vi.fn(),
     onRoll: vi.fn(),
+    onStartRoll: vi.fn(),
     onAddDice: vi.fn(),
     onClearAllDice: vi.fn(),
     onOpenInventory: vi.fn(),
@@ -27,7 +29,7 @@ function renderHud(overrides: Partial<TableHudProps> = {}, theme: Theme = defaul
   const props: TableHudProps = {
     isUIVisible: true,
     isOverlayOpen: false,
-    isMobile: true,
+    hasMotion: true,
     motionMode: false,
     showShop: true,
     isDiceManagerOpen: false,
@@ -53,226 +55,125 @@ function renderHud(overrides: Partial<TableHudProps> = {}, theme: Theme = defaul
   return { ...view, handlers, props }
 }
 
-const CLUSTER_CONTROLS = ['Rotate view 90 degrees', 'Motion Mode', 'Hide UI'] as const
-
-describe('TableHud (Layout A)', () => {
+describe('TableHud', () => {
   beforeEach(() => {
     useInventoryStore.setState({ dice: [] })
+    useMultiplayerStore.getState().reset()
+    useMultiplayerStore.setState({ serverUrl: SOLO_WORKER_SERVER_URL, roomId: 'solo', connectionStatus: 'connected' })
   })
 
-  it('renders the Layout A chrome: 5-slot nav, corner icons, and the control cluster', () => {
-    renderHud()
+  const button = (name: string) => screen.getByRole('button', { name })
+  const openMenu = () => fireEvent.click(button('Table menu'))
 
-    const nav = screen.getByRole('navigation')
-    expect(Array.from(nav.querySelectorAll<HTMLElement>('[data-nav-item]')).map(item => item.dataset.navItem))
-      .toEqual(['Dice Manager', 'Saved Rolls', 'ROLL', 'Roll History', 'Players/Room'])
-
-    expect(screen.getByRole('button', { name: 'Settings' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Shop' })).toBeInTheDocument()
-    for (const control of CLUSTER_CONTROLS) {
-      expect(screen.getByRole('button', { name: control })).toBeInTheDocument()
-    }
-  })
-
-  it('gates the shop corner icon behind the payments/conversion flag', () => {
-    renderHud({ showShop: false })
-
-    expect(screen.queryByRole('button', { name: 'Shop' })).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Settings' })).toBeInTheDocument()
-  })
-
-  it('drops every control except the eye when the UI is hidden', () => {
-    renderHud({ isUIVisible: false })
-
-    expect(screen.queryByRole('navigation')).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Settings' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Shop' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Rotate view 90 degrees' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Motion Mode' })).not.toBeInTheDocument()
-
-    // The eye is the only survivor, and it now offers to bring the UI back.
-    expect(screen.getByRole('button', { name: 'Show UI' })).toBeInTheDocument()
-  })
-
-  it('suppresses the whole bottom-left cluster while an overlay owns the screen', () => {
-    const { rerender, props } = renderHud({ isOverlayOpen: true })
-
-    for (const control of CLUSTER_CONTROLS) {
-      expect(screen.queryByRole('button', { name: control })).not.toBeInTheDocument()
-    }
-    // The nav and corner icons stay mounted — only the cluster is suppressed,
-    // because only it sat above the overlay and stole its taps.
-    expect(screen.getByRole('navigation')).toBeInTheDocument()
-
-    rerender(
-      <ThemeContext.Provider
-        value={{
-          currentTheme: defaultTheme,
-          setTheme: vi.fn(),
-          availableThemes: [defaultTheme],
-          ownedThemes: [defaultTheme.id],
-          purchaseTheme: vi.fn(async () => true),
-        }}
-      >
-        <TableHud {...props} isOverlayOpen={false} />
-      </ThemeContext.Provider>,
-    )
-
-    for (const control of CLUSTER_CONTROLS) {
-      expect(screen.getByRole('button', { name: control })).toBeInTheDocument()
-    }
-  })
-
-  // 'keeps the eye reachable whenever the UI is hidden' rendered the identical
-  // props as 'drops every control except the eye…' above (`isOverlayOpen: false`
-  // is already the default) and made the identical assertion.
-
-  it('hides the motion toggle on desktop but keeps rotate and the eye', () => {
-    renderHud({ isMobile: false })
-
-    expect(screen.queryByRole('button', { name: 'Motion Mode' })).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Rotate view 90 degrees' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Hide UI' })).toBeInTheDocument()
-  })
-
-  it('stacks the mobile cluster one control per slot', () => {
-    renderHud({ isMobile: true })
-
-    expect(screen.getByRole('button', { name: 'Hide UI' })).toHaveStyle({ bottom: '80px' })
-    expect(screen.getByRole('button', { name: 'Motion Mode' })).toHaveStyle({ bottom: '136px' })
-    expect(screen.getByTestId('rotate-view-button')).toHaveStyle({ bottom: '192px' })
-    expect(screen.queryByTestId('dice-toolbar-rail')).not.toBeInTheDocument()
-  })
-
-  it('collapses the cluster over the absent motion slot on desktop', () => {
-    // Desktop never renders the motion toggle, so leaving its slot empty showed
-    // as a dead gap between the eye and rotate. Slots are assigned by rendered
-    // order instead, which keeps one uniform gap on both form factors.
-    renderHud({ isMobile: false })
-
-    expect(screen.queryByRole('button', { name: 'Motion Mode' })).toBeNull()
-    expect(screen.getByRole('button', { name: 'Hide UI' })).toHaveStyle({ bottom: '80px' })
-    expect(screen.getByTestId('rotate-view-button')).toHaveStyle({ bottom: '136px' })
-    expect(screen.queryByTestId('dice-toolbar-rail')).not.toBeInTheDocument()
-  })
-
-  it.each([true, false])('gives the open menu the cluster lane on mobile=%s', (isMobile) => {
-    renderHud({ isMobile, isDiceManagerOpen: true })
-    for (const control of CLUSTER_CONTROLS) {
-      expect(screen.queryByRole('button', { name: control })).not.toBeInTheDocument()
-    }
-    expect(screen.getByTestId('dice-toolbar-rail')).toHaveStyle({ bottom: '80px' })
-  })
-
-  it('keeps the restore eye reachable when hidden UI retains menu state', () => {
-    renderHud({ isUIVisible: false, isDiceManagerOpen: true })
-    expect(screen.getByRole('button', { name: 'Show UI' })).toBeInTheDocument()
-  })
-
-  it('routes each HUD control to its callback', () => {
+  it('keeps rooms to one header button on a solo table', () => {
     const { handlers } = renderHud()
+    expect(button('Rooms').closest('header')).not.toBeNull()
+    expect(screen.queryByRole('button', { name: /join|create|invite/i })).toBeNull()
+    fireEvent.click(button('Rooms'))
+    expect(handlers.onRoomAction.mock.calls).toEqual([['rooms']])
+    expect(handlers.onRoll).not.toHaveBeenCalled()
+  })
 
-    fireEvent.click(screen.getByRole('button', { name: 'Manage Dice' }))
-    fireEvent.click(screen.getByRole('button', { name: 'My Dice Rolls' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Roll History' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Room Players' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Settings' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Shop' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Rotate view 90 degrees' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Motion Mode' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Roll dice' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Hide UI' }))
+  it('shows the real code and room count, and opens the roster from them', () => {
+    useMultiplayerStore.setState({
+      serverUrl: 'ws://localhost', roomId: 'Ab-_1X', localPlayerId: 'p1', roomSettings: { version: 1, playerCap: 5 },
+      players: new Map([['p1', { id: 'p1', displayName: 'A', color: '#eeeeee' }]]),
+    })
+    const { handlers } = renderHud()
+    expect(screen.queryByRole('button', { name: 'Rooms' })).toBeNull()
+    expect(screen.getByText('1/5')).toBeVisible()
+    fireEvent.click(button('Players in room Ab-_1X, 1 of 5'))
+    expect(handlers.onRoomAction.mock.calls).toEqual([['players']])
+  })
 
-    expect(handlers.onOpenDiceManager).toHaveBeenCalledOnce()
-    expect(handlers.onOpenSavedRolls).toHaveBeenCalledOnce()
-    expect(handlers.onOpenHistory).toHaveBeenCalledOnce()
-    expect(handlers.onOpenPlayerPanel).toHaveBeenCalledOnce()
-    expect(handlers.onOpenSettings).toHaveBeenCalledOnce()
-    expect(handlers.onOpenShop).toHaveBeenCalledOnce()
-    expect(handlers.onRotateView).toHaveBeenCalledOnce()
+  it('does not claim a live room during a reconnect', () => {
+    useMultiplayerStore.setState({ serverUrl: 'ws://localhost', roomId: 'aB-_89', connectionStatus: 'connecting' })
+    renderHud()
+    expect(screen.getByText('Reconnecting…')).toBeVisible()
+    expect(screen.queryByRole('button', { name: /rooms?/i })).toBeNull()
+  })
+
+  it('turns shake on and off from the dock, and says which it is', () => {
+    const { handlers, unmount } = renderHud()
+    expect(button('Shake to roll')).toHaveAttribute('aria-pressed', 'false')
+    fireEvent.click(button('Shake to roll'))
     expect(handlers.onToggleMotion).toHaveBeenCalledOnce()
-    expect(handlers.onRoll).toHaveBeenCalledOnce()
+    unmount()
+    renderHud({ motionMode: true })
+    expect(button('Shake to roll')).toHaveAttribute('aria-pressed', 'true')
+  })
+
+  it.each(THEME_REGISTRY)('draws every control it can with the icons of $id', theme => {
+    renderHud({}, theme)
+    openMenu()
+    const { roll, dice, history, savedRolls, motion, profile, settings, shop, rotate, uiToggle } = theme.assets.icons
+    const drawn = Array.from(document.querySelectorAll<HTMLElement>('[data-theme-icon]'), icon => icon.dataset.themeIcon)
+    expect(drawn.sort()).toEqual([roll, dice, history, savedRolls, motion, profile, settings, shop, rotate, uiToggle].sort())
+  })
+
+  it('keeps the logo in the sidebar and off the table', async () => {
+    renderHud()
+    expect(screen.queryByRole('img', { name: 'Dicesuki' })).toBeNull()
+    openMenu()
+    expect(within(screen.getByRole('group', { name: 'Table options' })).getByRole('img', { name: 'Dicesuki' })).toBeVisible()
+    openMenu()
+    await waitFor(() => expect(screen.queryByRole('img', { name: 'Dicesuki' })).toBeNull())
+  })
+
+  it('keeps the occasional controls and earned shop behind the menu without losing their actions', () => {
+    const { handlers } = renderHud()
+    expect(screen.queryByText('Settings')).toBeNull()
+    for (const [label, action] of [
+      ['Settings', handlers.onOpenSettings], ['Shop', handlers.onOpenShop], ['Inventory', handlers.onOpenInventory],
+      ['Rotate view 90 degrees', handlers.onRotateView],
+    ] as const) {
+      openMenu()
+      fireEvent.click(button(label))
+      expect(action).toHaveBeenCalledOnce()
+    }
+  })
+
+  it('does not expose the shop or motion on an ineligible desktop; Escape returns to the trigger', async () => {
+    renderHud({ showShop: false, hasMotion: false }, ICONLESS_THEME)
+    openMenu()
+    expect(screen.queryByRole('button', { name: 'Shake to roll' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Shop' })).toBeNull()
+    // Safari's Tab key skips buttons, so Escape can arrive with nothing focused.
+    fireEvent.keyDown(document.body, { key: 'Escape' })
+    expect(button('Table menu')).toHaveFocus()
+    expect(button('Table menu')).toHaveAttribute('aria-expanded', 'false')
+    await waitFor(() => expect(screen.queryByText('Settings')).toBeNull())
+  })
+
+  it('hides everything but the total and the way back in one tap', () => {
+    const { handlers, unmount } = renderHud()
+    fireEvent.click(button('Hide UI'))
+    expect(handlers.onToggleUIVisibility).toHaveBeenCalledOnce()
+    unmount()
+    renderHud({ isUIVisible: false, isDiceManagerOpen: true, children: <output>14</output> })
+    expect(screen.getByText('14')).toBeVisible()
+    expect(screen.getAllByRole('button')).toEqual([button('Show UI')])
+  })
+
+  it('keeps a way back when hidden', () => {
+    const { handlers } = renderHud({ isUIVisible: false })
+    fireEvent.click(button('Show UI'))
     expect(handlers.onToggleUIVisibility).toHaveBeenCalledOnce()
   })
 
-  it('keeps the HUD below the full-screen overlay layer', () => {
-    renderHud()
-
-    // Overlays render at z-50 and above; nothing in the HUD may compete.
-    expect(screen.getByRole('navigation').className).toContain('z-40')
-    expect(screen.getByRole('button', { name: 'Rotate view 90 degrees' }).className).toContain('z-40')
-    expect(screen.getByRole('button', { name: 'Motion Mode' }).className).toContain('z-40')
-    expect(screen.getByRole('button', { name: 'Hide UI' }).className).toContain('z-40')
+  it('yields the control surface and the dice rail to an overlay', () => {
+    renderHud({ isOverlayOpen: true, isDiceManagerOpen: true })
+    expect(screen.getByLabelText('Manage Dice').closest('[inert]')).toBeTruthy()
+    expect(screen.queryByTestId('dice-toolbar-rail')).toBeNull()
   })
 
-  it('anchors the dice toolbar rail in its resolved lane and lets it scroll', () => {
-    useInventoryStore.setState({
-      dice: [
-        { id: 'a', type: 'd6', name: 'D6', isFavorite: false, acquiredAt: 1 },
-        { id: 'b', type: 'd20', name: 'D20', isFavorite: false, acquiredAt: 2 },
-      ] as never,
-    })
-    renderHud({ isDiceManagerOpen: true })
-
-    const lane = getDiceToolbarLane(window.innerHeight)
-    const rail = screen.getByTestId('dice-toolbar-rail')
-    expect(rail).toHaveStyle({
-      bottom: `${lane.bottom}px`,
-      maxHeight: `${lane.maxHeight}px`,
-    })
-    expect(screen.getByTestId('dice-toolbar-scroll').className).toContain('overflow-y-auto')
-    expect(rail.className).toContain('z-40')
-  })
-
-  describe('themed HUD glyphs', () => {
-    const SLOTS = [
-      ['Settings', '/icons/default/settings.svg', '⚙️'],
-      ['Shop', '/icons/default/shop.svg', '🛍️'],
-      ['Rotate view 90 degrees', '/icons/default/rotate.svg', '🔄'],
-      ['Motion Mode', '/icons/default/motion.svg', 'PHYS'],
-    ] as const
-
-    it.each(SLOTS)('paints %s from the default theme icon set', (label, src) => {
-      renderHud()
-
-      const button = screen.getByRole('button', { name: label })
-      const icon = button.querySelector(`[data-theme-icon="${src}"]`)
-      expect(icon, `${label} should render ${src}`).not.toBeNull()
-      // Inlined, not <img>-ed: that is what lets the glyph inherit the
-      // button's colour instead of rendering black in its own document.
-      expect(icon!.querySelector('svg')).not.toBeNull()
-      expect(button.querySelector('img')).toBeNull()
-    })
-
-    it.each(SLOTS)('falls back to the %s emoji/text when the theme has no icon', (label, src, fallback) => {
-      renderHud({}, ICONLESS_THEME)
-
-      const button = screen.getByRole('button', { name: label })
-      expect(button.querySelector(`[data-theme-icon="${src}"]`)).toBeNull()
-      expect(button.querySelector('svg')).toBeNull()
-      expect(button.textContent).toContain(fallback)
-    })
-
-    it('keeps the bottom-nav and eye glyphs on the same themed/fallback split', () => {
-      const { unmount } = renderHud()
-      expect(
-        screen.getByRole('button', { name: 'My Dice Rolls' })
-          .querySelector('[data-theme-icon="/icons/default/saved-rolls.svg"] svg')
-      ).not.toBeNull()
-      expect(
-        screen.getByRole('button', { name: 'Room Players' })
-          .querySelector('[data-theme-icon="/icons/default/profile.svg"] svg')
-      ).not.toBeNull()
-      expect(
-        screen.getByRole('button', { name: 'Hide UI' })
-          .querySelector('[data-theme-icon="/icons/default/ui-toggle.svg"] svg')
-      ).not.toBeNull()
-      unmount()
-
-      renderHud({}, ICONLESS_THEME)
-      expect(screen.getByRole('button', { name: 'My Dice Rolls' }).textContent).toContain('📋')
-      expect(screen.getByRole('button', { name: 'Room Players' }).textContent).toContain('👥')
-      expect(screen.getByRole('button', { name: 'Hide UI' }).textContent).toContain('👁️')
-    })
+  it('opens the dice rail and hands its actions to the table', () => {
+    const { handlers } = renderHud({ isDiceManagerOpen: true })
+    expect(screen.getByTestId('dice-toolbar-rail')).toBeVisible()
+    expect(screen.getByTestId('dice-toolbar-scroll')).toHaveClass('overflow-y-auto')
+    fireEvent.click(button('Add D20 to table'))
+    fireEvent.click(button('Clear all dice'))
+    expect(handlers.onAddDice).toHaveBeenCalledWith('d20')
+    expect(handlers.onClearAllDice).toHaveBeenCalledOnce()
   })
 })

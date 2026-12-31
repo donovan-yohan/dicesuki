@@ -25,20 +25,7 @@ export async function executeAdmittedRoll(roll: SavedRoll, backend: SavedRollBac
   const state = quickActionState()
   if (state !== 'ready') throw new Error(state === 'disconnected' ? 'Room not connected. Reconnect to roll.' : 'Your dice are still rolling.')
   starting = true
-  let tableReplacementStarted = false
-  const admittedBackend: SavedRollBackend = {
-    ...backend,
-    clearAll: () => {
-      // Native capacity validation precedes this boundary. From here its old
-      // settled state has been cleared; never restore a stale previous plan.
-      tableReplacementStarted = true
-      backend.clearAll()
-    },
-  }
   try {
-    await executePhysicalSavedRoll(roll, { backend: admittedBackend, ownerId: useMultiplayerStore.getState().localPlayerId!, scoring, onBaseWaveStarted: onBase })
-  } catch (error) {
-    if (tableReplacementStarted) useDiceStore.getState().clearActiveSavedRoll()
-    throw error
+    await executePhysicalSavedRoll(roll, { backend, ownerId: useMultiplayerStore.getState().localPlayerId!, scoring, onBaseWaveStarted: onBase })
   } finally { starting = false }
 }

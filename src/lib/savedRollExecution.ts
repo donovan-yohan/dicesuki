@@ -51,6 +51,7 @@ import {
   type RollSpawn,
 } from './rollSources'
 import { isBasicDiePresentation } from './basicDice'
+import { formulaError } from './rollFormula'
 import {
   type SavedRollScoring,
   MAX_EXPLOSION_WAVES,
@@ -60,14 +61,17 @@ import {
   cloneSavedRollPlan,
   createSavedRollPlan,
   facesFromSettled,
+  getExplosionDiceIds,
   getPlanDiceIds,
   getPlanPerDieBonuses,
   markGroupRerolled,
   replaceGroupMembers,
   selectExplosionTargets,
   selectRerollTargets,
+  withFreshWaves,
   type SavedRollPlan,
 } from './savedRollPlan'
+import { rollOnTable, toTableDie } from './tableRoll'
 
 /** Protocol acknowledgements (clear, spawn, roll start) are near-instant. */
 const ROOM_ACK_TIMEOUT_MS = 5_000
@@ -75,10 +79,15 @@ const ROOM_ACK_TIMEOUT_MS = 5_000
 type MultiplayerState = ReturnType<typeof useMultiplayerStore.getState>
 type DiceState = ReturnType<typeof useDiceStore.getState>
 
-export type SavedRollBackend = Pick<
+type RollActions = Pick<
   DiceBackendState,
   'addDie' | 'addGenericDie' | 'removeDie' | 'clearAll' | 'roll'
 >
+
+export type SavedRollBackend = RollActions & {
+  /** Use the same physical operations without treating recipe waves as user edits. */
+  forSavedRoll?: RollActions
+}
 
 export interface SavedRollExecutionOptions {
   /** Source rules may opt into conventional standalone d10 reading. */
@@ -210,12 +219,18 @@ function availableRoomCapacityNow(): number {
 }
 
 /** Publish the plan so the HUD, history and `roll_complete` all score alike. */
-function publishPlan(plan: SavedRollPlan, roll: SavedRoll): void {
+function publishPlan(plan: SavedRollPlan, roll: SavedRoll, replacingIds?: readonly string[]): void {
   useDiceStore.getState().setActiveSavedRoll({
     name: roll.name,
+    recipe: {
+      ...roll,
+      dice: roll.dice.map((entry, index) => plan.entries[index]?.d10ZeroIsTen
+        ? { ...entry, d10ZeroIsTen: true } : entry),
+    },
     flatBonus: roll.flatBonus,
     perDieBonuses: getPlanPerDieBonuses(plan),
     plan: cloneSavedRollPlan(plan),
+    replacingIds,
   })
 }
 
@@ -306,9 +321,10 @@ function spawnDie(
   inventoryDieId?: string,
   presentation?: DicePresentationMetadata,
   label?: string,
+  standardThemeId?: string,
 ): string {
   const id = kind === 'generic'
-    ? backend.addGenericDie(type, presentation)
+    ? backend.addGenericDie(type, presentation, standardThemeId)
     : backend.addDie(type, inventoryDieId, presentation)
 
   if (!id) {
@@ -399,12 +415,12 @@ function spawnEntry(
   const ownsAnyOfType = useInventoryStore.getState().getDiceByType(entry.type).length > 0
 
   const kindOf = (source: RollSpawn['source']): SpawnKind =>
-    source.kind === 'specific' ? 'named' : 'owned-first'
+    source.kind === 'specific' ? 'named' : entry.standardThemeId ? 'generic' : 'owned-first'
 
   /** File the spawned die under the source that asked for it. */
   const track = (id: string, source: RollSpawn['source']): string => {
     if (source.kind === 'specific') ledger.named.push(id)
-    else if (ownsAnyOfType) ledger.ownedFirst.push(id)
+    else if (!entry.standardThemeId && ownsAnyOfType) ledger.ownedFirst.push(id)
     return id
   }
 
@@ -419,6 +435,7 @@ function spawnEntry(
         spawn.source.kind === 'specific' ? spawn.source.dieId : undefined,
         undefined,
         label,
+        entry.standardThemeId,
       ), spawn.source))
       continue
     }
@@ -451,6 +468,7 @@ function spawnEntry(
       spawn.source.kind === 'specific' ? spawn.source.dieId : undefined,
       percentileOnesPresentation(pairId),
       label,
+      entry.standardThemeId,
     ), spawn.source)
     const tensId = pendingTens.get(pair.pairIndex)
     /* c8 ignore next -- expandDiceEntrySpawns always emits tens before ones */
@@ -485,6 +503,8 @@ async function runRerollWave(
       .find((id): id is string => id !== undefined)
   ))
 
+  // Register the exact targets before sending: local rooms may echo inline.
+  publishPlan(plan, roll, doomedIds)
   for (const id of doomedIds) backend.removeDie(id)
   await waitForRemovals(doomedIds, signal)
   signal.throwIfAborted()
@@ -504,6 +524,9 @@ async function runRerollWave(
         inventoryDieId ? 'named' : 'generic',
         target.type,
         inventoryDieId,
+        undefined,
+        undefined,
+        roll.dice.find(entry => entry.id === target.entryId)?.standardThemeId,
       )
       if (inventoryDieId) rerolledNamedIds.push(id)
       replaceGroupMembers(plan, target.entryId, target.groupIndex, id)
@@ -523,9 +546,7 @@ async function runRerollWave(
     throw error
   }
 
-  // Published before `markDiceRolling`: every spawn above ran through
-  // `addDie`/`addGenericDie`, which clear `activeSavedRoll` (and with it the
-  // plan). Nothing may observe a settle while the plan is missing.
+  // Publish replacement IDs before the room can settle the new dice.
   publishPlan(plan, roll)
   await waitForSpawns(spawnedIds, ownerId, signal)
   signal.throwIfAborted()
@@ -578,8 +599,7 @@ async function runExplosionWaves(
       spawnedIds.push(id)
     }
 
-    // Republished before anything can observe a settle: the spawns above
-    // cleared `activeSavedRoll` via the backend's own side effect.
+    // Publish offspring before observing their settles.
     publishPlan(plan, roll)
     await waitForSpawns(spawnedIds, ownerId, signal)
     signal.throwIfAborted()
@@ -611,18 +631,66 @@ export async function executePhysicalSavedRoll(
   roll: SavedRoll,
   options: SavedRollExecutionOptions,
 ): Promise<void> {
+  const error = formulaError(roll)
+  if (error) throw new Error(error)
   assertCapacity(roll, options.ownerId)
   useDiceStore.getState().cancelSavedRollExecution()
   const controller = new AbortController()
   useDiceStore.setState({ savedRollExecution: controller })
   try {
-    await executeSavedRoll(roll, options, controller.signal)
+    const backend = options.backend.forSavedRoll ?? options.backend
+    await executeSavedRoll(roll, { ...options, backend }, controller.signal)
   } catch (error) {
-    if (!controller.signal.aborted) throw error
+    if (controller.signal.aborted) return
+    // A slow room may still throw these dice after we stop waiting. A plain roll
+    // is already published and scores itself. One the room refused, or one with
+    // follow-up waves, never finishes.
+    const { savedRollExecution, activeSavedRoll } = useDiceStore.getState()
+    const refused = useMultiplayerStore.getState().roomActionError !== null
+    if (savedRollExecution === controller && (refused || !activeSavedRoll || needsFollowUpWaves(roll))) {
+      useDiceStore.getState().cancelSavedRollExecution()
+    }
+    throw error
   } finally {
     if (useDiceStore.getState().savedRollExecution === controller) {
       useDiceStore.setState({ savedRollExecution: null })
     }
+  }
+}
+
+/**
+ * Take the dice that explosions added off the table, leaving the ones the roll
+ * asked for where they lie. The next throw can reroll and explode them afresh.
+ */
+export function removeExplosionDice(): void {
+  const { activeSavedRoll: active, savedRollExecution } = useDiceStore.getState()
+  if (!active?.plan || savedRollExecution) return
+  const { dice, removeDice, clearRoomActionError } = useMultiplayerStore.getState()
+  // Go by what is on the table: a die thrown out by hand takes its place in the
+  // recipe with it, and if it was the first of a chain the next one stands in.
+  const planned = new Set(getPlanDiceIds(active.plan))
+  const table = Array.from(dice.values()).filter((die) => planned.has(die.id)).map(toTableDie)
+  const left = active.recipe && rollOnTable(active.recipe, active.plan, table)
+  if (!left) return
+  const extra = getExplosionDiceIds(left.plan)
+  if (!extra.length) return
+  // Keep the extras in the plan until the room confirms, or they would count as added by hand for a moment.
+  clearRoomActionError()
+  publishPlan(withFreshWaves(left.plan), left.recipe, extra)
+  useDiceStore.setState({ rollNotice: null })
+  removeDice(extra)
+  if (useMultiplayerStore.getState().roomActionError) {
+    // The extras are still there, so they still belong to the throw that made them.
+    useDiceStore.setState({ activeSavedRoll: active, rollNotice: 'Couldn’t reset the dice. Try again.' })
+  }
+}
+
+// The room already launched the dice. Never block scoring on a panel or storage observer.
+async function notifyLaunch(onStart: () => void): Promise<void> {
+  try {
+    await onStart()
+  } catch (error) {
+    console.warn('Saved roll started, but its start callback failed.', error)
   }
 }
 
@@ -640,7 +708,7 @@ async function executeSavedRoll(
     .map((die) => die.id)
 
   room.clearRoomActionError()
-  diceStore.clearAllDieStates()
+  diceStore.applyDiceRemoval(existingOwnedIds)
   backend.clearAll()
   await waitForRoom('clear the current table', (state) => (
     existingOwnedIds.every((id) => !state.dice.has(id))
@@ -705,11 +773,13 @@ async function executeSavedRoll(
         const active = useDiceStore.getState().activeSavedRoll
         if (!active?.plan) return false
         const resumedPlan = cloneSavedRollPlan(active.plan)
+        const recipe = active.recipe ?? roll
         useDiceStore.getState().savedRollExecution?.abort()
         const controller = new AbortController()
         const sequence = useMultiplayerStore.getState().rollStartedSequence
+        // Dice already on their way off the table are not part of the next throw.
         const ids = Array.from(useMultiplayerStore.getState().dice.values())
-          .filter((die) => die.ownerId === ownerId).map((die) => die.id)
+          .filter((die) => die.ownerId === ownerId && !active.replacingIds?.includes(die.id)).map((die) => die.id)
         useDiceStore.setState({ savedRollExecution: controller, rollNotice: null })
         // Preserve the previous completion claim until the ordered room ack:
         // its late roll_complete may still arrive before the new roll starts.
@@ -730,18 +800,21 @@ async function executeSavedRoll(
             // player's ack may have arrived before this continuation runs.
             // A reroll may interrupt a removal acknowledgement. Only dice
             // still on the table belong to this attempt; never respawn a
-            // removed member on behalf of the superseded executor.
-            const table = useMultiplayerStore.getState().dice
-            for (const entry of resumedPlan.entries) {
-              for (const group of entry.groups) {
-                group.memberIds = group.memberIds.filter((id) => table.has(id))
-              }
-              entry.groups = entry.groups.filter((group) => group.memberIds.length > 0)
+            // removed member on behalf of the superseded executor. Dice added
+            // by hand were thrown too, so from here they are terms of the roll.
+            const table = Array.from(useMultiplayerStore.getState().dice.values())
+            const thrown = rollOnTable(recipe, resumedPlan, table.filter((die) => die.ownerId === ownerId).map(toTableDie))
+            if (!thrown) {
+              useDiceStore.getState().cancelSavedRollExecution()
+              return
             }
-            publishPlan(resumedPlan, roll)
-            await observeSavedRoll(resumedPlan, roll, options, controller.signal)
+            publishPlan(thrown.plan, thrown.recipe)
+            await observeSavedRoll(thrown.plan, thrown.recipe, options, controller.signal)
           } catch (error) {
             if (!controller.signal.aborted) {
+              // If the room answers after this, nobody is left to reroll or explode
+              // its dice, so they must not score as the finished roll.
+              if (needsFollowUpWaves(recipe)) useDiceStore.getState().cancelSavedRollExecution()
               useDiceStore.getState().setRollNotice(
                 error instanceof Error ? error.message : 'Could not restart the saved roll.',
               )
@@ -789,7 +862,7 @@ async function executeSavedRoll(
     throw error
   }
 
-  onBaseWaveStarted?.()
+  if (onBaseWaveStarted) void notifyLaunch(onBaseWaveStarted)
   signal.throwIfAborted()
 
   if (spawnNotice.length > 0) {

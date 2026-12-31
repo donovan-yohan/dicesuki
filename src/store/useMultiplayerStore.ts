@@ -24,11 +24,12 @@ import type { CarriedDie } from '../lib/roomCarry'
 import { MOTION_FIELD_SEND_THROTTLE_MS } from '../config/physicsConfig'
 import { getWsServerUrl } from '../lib/multiplayerServer'
 import { createWorkerRoomTransport } from '../lib/workerRoomTransport'
-import { arenaDimensionsForViewport } from '../config/renderScale'
+import { soloTable, type ArenaRequest } from '../lib/arenaPresets'
 import { triggerCollisionFeedback } from '../lib/collisionFeedback'
 import { percentileSumCorrection } from '../lib/percentileRolls'
 import { aggregateSavedRollPlan, facesFromSettled } from '../lib/savedRollPlan'
-import { useDiceStore } from './useDiceStore'
+import { snapshotCalculation, useDiceStore } from './useDiceStore'
+import { useUIStore } from './useUIStore'
 import {
   clearRoomSession,
   loadRoomSession,
@@ -79,16 +80,9 @@ function createRoomSocket(
   params: { roomId: string; serverUrl: string },
 ): RoomSocket {
   if (transport === 'worker') {
-    // Size the solo arena to the current viewport at the fixed on-screen dice
-    // scale (ADR-008 amendment): a die stays real-die-sized and a larger canvas
-    // yields a larger box. Derived from the SAME scale the camera uses
-    // (`renderScale`), so the walls frame exactly what's on screen. Captured once
-    // here, at room creation; live resize is out of scope. `undefined` in
-    // non-DOM/degenerate contexts falls back to the fixed 9:16 arena.
-    const arena =
-      typeof window !== 'undefined'
-        ? arenaDimensionsForViewport(window.innerWidth, window.innerHeight)
-        : undefined
+    // The box has the shape of the screen at startup. Later window changes and
+    // rotations move only the camera (ADR-008); choosing a table size sends set_arena.
+    const arena = typeof window !== 'undefined' ? soloTable(useUIStore.getState().tableSize, window.innerWidth, window.innerHeight) : undefined
     return createWorkerRoomTransport(params.roomId, arena?.width, arena?.depth)
   }
   return new WebSocket(`${params.serverUrl}/ws/${params.roomId}`)
@@ -150,6 +144,7 @@ interface MultiplayerState {
   hostId: string | null
   isHost: boolean
   roomSettings: RoomSettings
+  pendingSettings: { latest: RoomSettings; outstanding: number } | null
   /**
    * Engine physics constants the room delivered via `room_state.config` — the
    * single source of truth from `dicesuki-core` (Shared-ADR-007). `null` until a
@@ -230,7 +225,7 @@ interface MultiplayerState {
    * (Shared-ADR-009). No-op for non-hosts. The solo player is the host, so this
    * works in solo too.
    */
-  setArena: (aspect: number) => void
+  setArena: (arena: ArenaRequest) => void
   /** Host-only removal; the server authoritatively validates the target. */
   removePlayer: (playerId: string) => void
   /**
@@ -277,6 +272,7 @@ const createInitialState = () => ({
   hostId: null as string | null,
   isHost: false,
   roomSettings: { version: 1 } as RoomSettings,
+  pendingSettings: null,
   engineConfig: null as EngineConfig | null,
   dice: new Map<string, MultiplayerDie>(),
   pendingInventoryDieIds: new Set<string>(),
@@ -499,10 +495,10 @@ function establishConnection(
     existingSocket.close()
   }
 
-  const socket = createRoomSocket(transport, { roomId, serverUrl })
+  const socket = createRoomSocket(transport, params)
   // Each fresh socket gets its own single-retry budget for a stale session.
   authRefreshRetryUsed = false
-  set({ socket, connectionStatus: 'connecting', serverUrl, parseErrorCount: 0 })
+  set({ socket, connectionStatus: 'connecting', serverUrl, parseErrorCount: 0, pendingSettings: null })
 
   socket.onopen = async () => {
     if (get().socket !== socket) {
@@ -617,6 +613,13 @@ function establishConnection(
   }
 }
 
+// Only the host can replace the map. Base quick successive edits on the last
+// successful send, without showing any setting until its ordered server echo.
+function changeHostSettings(state: MultiplayerState, change: (settings: RoomSettings) => RoomSettings) {
+  if (!state.isHost) return
+  state.updateSettings(change(state.pendingSettings?.latest ?? state.roomSettings))
+}
+
 export const useMultiplayerStore = create<MultiplayerState>((set, get) => ({
   ...createInitialState(),
 
@@ -700,6 +703,10 @@ export const useMultiplayerStore = create<MultiplayerState>((set, get) => ({
     if (socket && connectionStatus === 'connected') {
       try {
         socket.send(JSON.stringify(msg))
+        if (msg.type === 'update_settings' && get().isHost) {
+          const outstanding = (get().pendingSettings?.outstanding ?? 0) + 1
+          set({ pendingSettings: { latest: msg.settings, outstanding } })
+        }
       } catch (error) {
         set({
           roomActionError: {
@@ -742,14 +749,17 @@ export const useMultiplayerStore = create<MultiplayerState>((set, get) => ({
           localPlayerId,
         )
         const hostId = msg.hostId ?? null
+        const selection = get().selectedPlayerId
         set({
           players,
+          selectedPlayerId: selection && players.has(selection) ? selection : null,
           dice,
           pendingInventoryDieIds,
           localPlayerId,
           hostId,
           isHost: localPlayerId !== null && localPlayerId === hostId,
           roomSettings: msg.settings,
+          pendingSettings: null,
           // Engine constants from the room's dicesuki-core build. Older servers
           // that predate Shared-ADR-007 omit this; keep any prior value rather
           // than clobbering it with null.
@@ -771,13 +781,20 @@ export const useMultiplayerStore = create<MultiplayerState>((set, get) => ({
         const { localPlayerId } = get()
         set({
           hostId: msg.hostId,
+          pendingSettings: null,
           isHost: localPlayerId !== null && localPlayerId === msg.hostId,
         })
         break
       }
 
       case 'settings_updated': {
-        set({ roomSettings: msg.settings })
+        const pending = get().pendingSettings
+        set({
+          roomSettings: msg.settings,
+          pendingSettings: pending && pending.outstanding > 1
+            ? { ...pending, outstanding: pending.outstanding - 1 }
+            : null,
+        })
         break
       }
 
@@ -800,7 +817,10 @@ export const useMultiplayerStore = create<MultiplayerState>((set, get) => ({
         const { players } = get()
         const newPlayers = new Map(players)
         newPlayers.delete(msg.playerId)
-        set({ players: newPlayers })
+        set({
+          players: newPlayers,
+          ...(get().selectedPlayerId === msg.playerId ? { selectedPlayerId: null } : {}),
+        })
         break
       }
 
@@ -825,11 +845,13 @@ export const useMultiplayerStore = create<MultiplayerState>((set, get) => ({
           lastJoin: null,
           reconnectToken: null,
           removedFromRoomNotice: msg.reason,
+          selectedPlayerId: null,
           players: new Map(),
           dice: new Map(),
           localPlayerId: null,
           hostId: null,
           isHost: false,
+          pendingSettings: null,
         })
         if (socket) socket.close()
         break
@@ -1070,7 +1092,8 @@ export const useMultiplayerStore = create<MultiplayerState>((set, get) => ({
           // `presentation`, which the server echoes back on every result, so
           // this is correct for REMOTE players' rolls too. A plan combines its
           // own pairs, so correcting them again would double-count.
-          const plan = msg.playerId === localPlayerId ? diceState.activeSavedRoll?.plan : undefined
+          const active = msg.playerId === localPlayerId ? diceState.activeSavedRoll : null
+          const plan = active?.plan
           let sum: number
           if (plan) {
             const aggregate = aggregateSavedRollPlan(
@@ -1092,6 +1115,7 @@ export const useMultiplayerStore = create<MultiplayerState>((set, get) => ({
           diceState.recordRoomCompletedRoll({
             dice,
             sum,
+            calculation: snapshotCalculation(active, dice),
             timestamp: now,
             player: {
               id: msg.playerId,
@@ -1105,6 +1129,7 @@ export const useMultiplayerStore = create<MultiplayerState>((set, get) => ({
 
       case 'error': {
         console.error(`[Multiplayer] Server error: ${msg.code} - ${msg.message}`)
+        if (msg.code === 'NOT_HOST') set({ pendingSettings: null })
         set({ roomActionError: { code: msg.code, message: msg.message } })
         if (get().pendingInventoryDieIds.size > 0) {
           set({ pendingInventoryDieIds: new Set<string>() })
@@ -1232,7 +1257,8 @@ export const useMultiplayerStore = create<MultiplayerState>((set, get) => ({
     // the first argument. Serializing that would make the whole `roll` message
     // undeserializable server-side — a silently broken Roll button — so
     // anything that is not a real string is dropped here.
-    const name = typeof savedRollName === 'string' ? savedRollName.trim() : ''
+    const fromRecipe = typeof savedRollName === 'string'
+    const name = fromRecipe ? savedRollName.trim() : ''
     // Count every call path (named base waves and anonymous HUD rolls) before
     // starting the observer or sending: worker transports may answer inline.
     const request = get().localRollRequestSequence + 1
@@ -1241,8 +1267,9 @@ export const useMultiplayerStore = create<MultiplayerState>((set, get) => ({
       pendingLocalRolls: [...state.pendingLocalRolls, request],
       roomActionError: null,
     }))
-    // A HUD roll replaces the saved sequence, even before its next room ack.
-    if (!name && !useDiceStore.getState().restartSavedRollExecution?.()) {
+    // Roll now passes an empty name for an unsaved recipe. It owns the pending
+    // start; only a separate HUD tap may supersede that start before its ack.
+    if (!fromRecipe && !useDiceStore.getState().restartSavedRollExecution?.()) {
       useDiceStore.getState().cancelSavedRollExecution()
     }
     get().sendMessage(name.length > 0 ? { type: 'roll', savedRollName: name } : { type: 'roll' })
@@ -1265,44 +1292,17 @@ export const useMultiplayerStore = create<MultiplayerState>((set, get) => ({
     get().sendMessage({ type: 'update_settings', settings })
   },
 
-  setMotionControl: (mode: MotionControl) => {
-    // Host-only; the server enforces this too. Merge into the existing settings
-    // so other host-controlled fields (playerCap, ...) are preserved.
-    if (!get().isHost) return
-    get().updateSettings(withMotionControl(get().roomSettings, mode))
-  },
+  setMotionControl: mode => changeHostSettings(get(), settings => withMotionControl(settings, mode)),
+  setRoller: playerId => changeHostSettings(get(), settings => withRoller(settings, playerId)),
+  setRoomTheme: themeId => changeHostSettings(get(), settings => withRoomTheme(settings, themeId)),
+  setVisibility: visibility => changeHostSettings(get(), settings => withVisibility(settings, visibility)),
+  setRoomName: name => changeHostSettings(get(), settings => withRoomName(settings, name)),
 
-  setRoller: (playerId: string | null) => {
-    // Host-only; the server re-validates. Merge into existing settings so other
-    // host-controlled fields (motionControl, playerCap, ...) are preserved.
-    if (!get().isHost) return
-    get().updateSettings(withRoller(get().roomSettings, playerId))
-  },
-
-  setRoomTheme: (themeId: string | null) => {
-    // Host-only; the server re-validates. Merge into existing settings so other
-    // host-controlled fields (motionControl, roller, ...) are preserved.
-    if (!get().isHost) return
-    get().updateSettings(withRoomTheme(get().roomSettings, themeId))
-  },
-
-  setVisibility: (visibility: RoomVisibility) => {
-    // Host-only; the server re-validates. Merge so other settings are preserved.
-    if (!get().isHost) return
-    get().updateSettings(withVisibility(get().roomSettings, visibility))
-  },
-
-  setRoomName: (name: string) => {
-    // Host-only; the server sanitizes and re-validates. Merge to preserve others.
-    if (!get().isHost) return
-    get().updateSettings(withRoomName(get().roomSettings, name))
-  },
-
-  setArena: (aspect: number) => {
+  setArena: ({ aspect, area }) => {
     // Host-only; the server re-validates. Sends a dedicated set_arena message;
     // the room replies with a broadcast arena_changed carrying the new bounds.
     if (!get().isHost) return
-    get().sendMessage({ type: 'set_arena', aspect })
+    get().sendMessage({ type: 'set_arena', aspect, area })
   },
 
   removePlayer: (playerId: string) => {

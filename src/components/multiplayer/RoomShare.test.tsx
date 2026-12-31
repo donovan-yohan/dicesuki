@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { ThemeContext } from '../../contexts/ThemeContext'
@@ -24,60 +24,77 @@ function renderShare() {
 
 describe('RoomShare', () => {
   beforeEach(() => {
-    useMultiplayerStore.setState({ roomId: 'ROOM42' })
-    // Pin a stable origin for the canonical URL.
-    window.history.replaceState({}, '', '/room/ROOM42')
+    useMultiplayerStore.setState({ roomId: 'M7a_2K', connectionStatus: 'connected' })
   })
 
   afterEach(() => {
-    vi.restoreAllMocks()
-    // @ts-expect-error cleanup test override
-    delete navigator.clipboard
-    // @ts-expect-error cleanup test override
-    delete navigator.share
+    cleanup()
+    vi.unstubAllGlobals()
     useMultiplayerStore.getState().reset()
   })
 
-  // The three controls are each proven present by the behavioural test that
-  // uses it below — `getByTestId` throws when the node is missing.
+  const url = `${window.location.origin}/room/M7a_2K`
 
-  it('labels the share button for clipboard when native share is missing', () => {
-    // `beforeEach` deletes `navigator.share`, so this is the desktop path.
-    renderShare()
-    expect(screen.getByTestId('room-share-share')).toHaveTextContent('Copy to share')
-  })
-
-  it('renders nothing when there is no room id', () => {
-    useMultiplayerStore.setState({ roomId: null })
-    const { container } = renderShare()
-    expect(container.querySelector('[data-testid="room-share"]')).toBeNull()
-  })
-
-  it('copies the canonical room link on Copy', async () => {
+  it('offers one copy-link action when native sharing is unavailable', async () => {
     const writeText = vi.fn().mockResolvedValue(undefined)
-    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
-
+    vi.stubGlobal('navigator', { clipboard: { writeText } })
     renderShare()
-    fireEvent.click(screen.getByTestId('room-share-copy'))
-
-    await waitFor(() => {
-      expect(writeText).toHaveBeenCalledWith(
-        `${window.location.origin}/room/ROOM42`,
-      )
-    })
-    expect(await screen.findByText('Link copied!')).toBeInTheDocument()
+    expect(screen.queryByText('Share invite link')).toBeNull()
+    fireEvent.click(screen.getByText('Copy link'))
+    expect(await screen.findByText('Link copied')).toBeInTheDocument()
+    expect(writeText).toHaveBeenCalledWith(url)
+    fireEvent.click(screen.getByText('Copy code'))
+    expect(await screen.findByText('Code copied')).toBeInTheDocument()
+    expect(writeText).toHaveBeenLastCalledWith('M7a_2K')
   })
 
-  it('toggles the QR code into view', () => {
+  it('does not offer an invite without a room', () => {
+    useMultiplayerStore.setState({ roomId: null })
+    expect(renderShare().container).toBeEmptyDOMElement()
+  })
+
+  it('shows a QR code encoding the same canonical URL', () => {
     renderShare()
+    fireEvent.click(screen.getByText('QR code'))
+    expect(screen.getByRole('img', { name: `QR code for ${url}` })).toBeInTheDocument()
+    fireEvent.click(screen.getByText('Hide QR code'))
     expect(screen.queryByTestId('room-qr')).toBeNull()
-    fireEvent.click(screen.getByTestId('room-share-qr-toggle'))
-    expect(screen.getByTestId('room-qr')).toBeInTheDocument()
   })
 
-  it('labels the share button for native share when supported', () => {
-    Object.defineProperty(navigator, 'share', { value: vi.fn(), configurable: true })
+  it.each([['Copy link', url], ['Copy code', 'M7a_2K']])('selects a fallback if %s fails', async (label, value) => {
+    vi.stubGlobal('navigator', { clipboard: { writeText: vi.fn().mockRejectedValue(new Error()) } })
     renderShare()
-    expect(screen.getByTestId('room-share-share')).toHaveTextContent('Share')
+    fireEvent.click(screen.getByText(label))
+    const field = await screen.findByRole('textbox', { name: value === url ? 'Invite link' : 'Room code' })
+    expect(field).toHaveValue(value)
+    expect(field).toHaveFocus()
+    expect(field).toHaveProperty('selectionEnd', value.length)
+    expect(screen.getByRole('status')).toHaveTextContent('Couldn’t copy')
+  })
+
+  it('clears earlier success on native cancellation without copying', async () => {
+    const share = vi.fn().mockResolvedValueOnce(undefined).mockRejectedValueOnce(new DOMException('', 'AbortError'))
+    const writeText = vi.fn()
+    vi.stubGlobal('navigator', { share, clipboard: { writeText } })
+    renderShare()
+    const action = screen.getByText('Share invite link')
+    fireEvent.click(action)
+    expect(await screen.findByText('Link shared')).toBeInTheDocument()
+    expect(share).toHaveBeenCalledWith(expect.objectContaining({ url }))
+    await act(async () => { fireEvent.click(action) })
+    expect(screen.getByRole('status')).toBeEmptyDOMElement()
+    expect(writeText).not.toHaveBeenCalled()
+  })
+
+  it('discards late clipboard feedback after changing rooms', async () => {
+    let finish!: () => void
+    const pending = new Promise<void>(resolve => { finish = resolve })
+    vi.stubGlobal('navigator', { clipboard: { writeText: () => pending } })
+    renderShare()
+    fireEvent.click(screen.getByText('Copy code'))
+    act(() => useMultiplayerStore.setState({ roomId: 'other1' }))
+    await act(async () => finish())
+    expect(screen.getByText('other1')).toBeInTheDocument()
+    expect(screen.getByRole('status')).toBeEmptyDOMElement()
   })
 })

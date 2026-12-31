@@ -12,7 +12,7 @@ interface Props {
   prefix?: string
   sourceUrl: string
 }
-const field='field-focus-ring min-h-11 w-full min-w-0 rounded-lg bg-theme-bg px-2 py-2 text-sm text-theme-text'
+const field='ds-field px-2 text-sm'
 export function CreatureFeatures({features,disabled=false,onRoll,sourceUrl,state,onStateChange,prefix=''}:Props) {
   const searchId=useId()
   const [local,setLocal]=useState<FeatureUiState>({choices:{},queries:{},expanded:{}})
@@ -34,9 +34,9 @@ export function CreatureFeatures({features,disabled=false,onRoll,sourceUrl,state
             const key=`${prefix}${feature.id}:${roll.id}`
             const selection=Object.fromEntries(roll.selectors.map(s=>[s.id,s.options.some(o=>o.id===choices[key]?.[s.id])?choices[key][s.id]:s.options[0].id]))
             const variant=resolveFeatureVariant(roll,selection)
-            return <div key={roll.id} className="space-y-2 rounded-lg bg-theme-bg/40 p-2" data-feature-roll={roll.id}>
+            return <div key={roll.id} className="space-y-2 p-2" data-feature-roll={roll.id}>
               <div className="grid grid-cols-2 gap-2">{roll.selectors.map(selector=><label key={selector.id} className="min-w-0 text-xs">{selector.label}<select aria-label={`${feature.name} ${roll.label} ${selector.label}`} className={field} value={selection[selector.id]} onChange={e=>{const value=e.target.value;change(previous=>({...previous,choices:{...previous.choices,[key]:{...selection,[selector.id]:value}}}))}}>{selector.options.map(o=><option key={o.id} value={o.id}>{o.label}</option>)}</select></label>)}</div>
-              {onRoll?<button className="field-focus-ring min-h-[88px] w-full rounded-lg bg-theme-bg p-3 text-left disabled:opacity-50" disabled={disabled} aria-label={`Roll ${feature.name} · ${roll.label} · ${formatSavedRoll(variant.roll)}`} onClick={()=>onRoll(feature.id,roll.id,selection)}><span className="block font-semibold">Roll {roll.label}</span><span className="font-mono text-theme-accent">{formatSavedRoll(variant.roll)}</span></button>:<p>{roll.label} · <span className="font-mono">{formatSavedRoll(variant.roll)}</span></p>}
+              {onRoll?<button className="ds-button min-h-[88px] w-full flex-col items-start p-3 text-left" disabled={disabled} aria-label={`Roll ${feature.name} · ${roll.label} · ${formatSavedRoll(variant.roll)}`} onClick={()=>onRoll(feature.id,roll.id,selection)}><span>Roll {roll.label}</span><span className="font-mono text-theme-accent">{formatSavedRoll(variant.roll)}</span></button>:<p>{roll.label} · <span className="font-mono">{formatSavedRoll(variant.roll)}</span></p>}
             </div>
           })}
         </div>

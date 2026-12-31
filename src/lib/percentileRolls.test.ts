@@ -229,11 +229,12 @@ describe('percentile dice entries', () => {
     expect(calculateDiceEntryRange(percentileEntry({ perDieBonus: 5 }))).toEqual({ min: 6, max: 105 })
   })
 
-  it('does not disturb an ordinary d10 entry', () => {
+  it('distinguishes the 0–9 d10 from a source d10 that reads zero as ten', () => {
     const plain: DiceEntry = { id: 'x', type: 'd10', quantity: 1, perDieBonus: 0 }
-    expect(getEntryMin(plain)).toBe(1)
-    expect(getEntryMax(plain)).toBe(10)
-    expect(calculateDiceEntryRange(plain)).toEqual({ min: 1, max: 10 })
+    expect(getEntryMin(plain)).toBe(0)
+    expect(getEntryMax(plain)).toBe(9)
+    expect(calculateDiceEntryRange(plain)).toEqual({ min: 0, max: 9 })
+    expect(calculateDiceEntryRange({ ...plain, d10ZeroIsTen: true })).toEqual({ min: 1, max: 10 })
   })
 
   it('formats inside a full saved roll', () => {

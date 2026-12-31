@@ -46,10 +46,6 @@ export interface ThemeColors {
    * palette can pick a red that actually reads on its own surfaces.
    */
   error: string
-  dice: {
-    highlight: string
-    shadow: string
-  }
 }
 
 // ============================================================================
@@ -58,32 +54,10 @@ export interface ThemeColors {
 
 export interface ThemeTypography {
   fontFamily: {
-    primary: string
-    mono: string
+    primary: string // Body copy, labels and buttons
+    display: string // Titles, the score and other large numbers
+    mono: string // Room codes and dice notation
   }
-  fontSize: {
-    xs: string
-    sm: string
-    base: string
-    lg: string
-    xl: string
-    '2xl': string
-    '3xl': string
-  }
-  fontWeight: {
-    normal: string
-    medium: string
-    semibold: string
-    bold: string
-  }
-}
-
-// ============================================================================
-// Spacing Tokens
-// ============================================================================
-
-export interface ThemeSpacing {
-  unit: string // Base unit for spacing calculations (e.g., '0.25rem' = 4px)
 }
 
 // ============================================================================
@@ -92,19 +66,16 @@ export interface ThemeSpacing {
 
 export interface ThemeEffects {
   borderRadius: {
-    sm: string
-    md: string
-    lg: string
-    full: string
+    sm: string // Chips and tags
+    md: string // Buttons, fields and tiles
+    lg: string // Sheets, panels and the score
   }
+  borderWidth: number // Outline thickness in px. 0 turns borders off.
+  depth: number // How far buttons and panels stand up, in px. 0 is flat.
+  tableFrame: boolean // The shaded lip along the edge of the screen.
   shadows: {
-    sm: string
-    md: string
-    lg: string
-  }
-  gradients: {
-    primary: string
-    secondary: string
+    md: string // Under panels
+    lg: string // Under sheets and menus
   }
 }
 
@@ -288,7 +259,6 @@ export interface Theme {
   tokens: {
     colors: ThemeColors
     typography: ThemeTypography
-    spacing: ThemeSpacing
     effects: ThemeEffects
   }
 
@@ -305,33 +275,6 @@ export interface Theme {
 
   // Environment customization (NEW)
   environment: EnvironmentCustomization
-}
-
-// ============================================================================
-// User Customization Layer
-// ============================================================================
-
-/**
- * Allows users to override specific aspects of a theme
- * This enables mix-and-match customization while using a base theme
- */
-export interface UserCustomization {
-  activeThemeId: string
-
-  overrides: {
-    // Override specific dice properties
-    dice?: Partial<DiceCustomization>
-
-    // Override environment properties
-    environment?: Partial<EnvironmentCustomization>
-
-    // Override UI tokens
-    ui?: {
-      colors?: Partial<ThemeColors>
-      typography?: Partial<ThemeTypography>
-      effects?: Partial<ThemeEffects>
-    }
-  }
 }
 
 // ============================================================================
@@ -362,54 +305,28 @@ export const defaultTheme: Theme = {
         secondary: '#d8c8d6', // Soft lavender-cream (10.23:1 on surface)
         muted: '#b6a3ba', // Muted lavender-gray (worst 5.61:1)
       },
-      dice: {
-        highlight: '#F98797',
-        shadow: '#0d0710',
-      },
     },
 
     typography: {
       fontFamily: {
-        primary: 'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
+        primary: '"Nunito Variable", ui-rounded, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
+        display: '"Fredoka Variable", "Nunito Variable", ui-rounded, system-ui, sans-serif',
         mono: '"SF Mono", Monaco, "Cascadia Code", "Roboto Mono", Consolas, monospace',
       },
-      fontSize: {
-        xs: '0.75rem', // 12px
-        sm: '0.875rem', // 14px
-        base: '1rem', // 16px
-        lg: '1.125rem', // 18px
-        xl: '1.25rem', // 20px
-        '2xl': '1.5rem', // 24px
-        '3xl': '1.875rem', // 30px
-      },
-      fontWeight: {
-        normal: '400',
-        medium: '500',
-        semibold: '600',
-        bold: '700',
-      },
-    },
-
-    spacing: {
-      unit: '0.25rem', // 4px base unit
     },
 
     effects: {
       borderRadius: {
-        sm: '0.25rem', // 4px
-        md: '0.5rem', // 8px
-        lg: '0.75rem', // 12px
-        full: '9999px',
+        sm: '0.75rem', // 12px
+        md: '1rem', // 16px
+        lg: '1.625rem', // 26px
       },
+      borderWidth: 2,
+      depth: 3,
+      tableFrame: true,
       shadows: {
-        sm: '0 1px 2px 0 rgba(0, 0, 0, 0.05)',
-        md: '0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06)',
-        lg: '0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -2px rgba(0, 0, 0, 0.05)',
-      },
-      gradients: {
-        // Signature brand gradient (matches splash CSS + public/brand/*).
-        primary: 'linear-gradient(90deg, #f98797 0%, #9c89c4 100%)',
-        secondary: 'linear-gradient(135deg, #3F1D3E 0%, #9C89C4 100%)',
+        md: '0 12px 30px rgba(0, 0, 0, 0.23)',
+        lg: '0 0 22px rgba(0, 0, 0, 0.32)',
       },
     },
   },
@@ -479,12 +396,12 @@ export const defaultTheme: Theme = {
       receiveShadow: true,
     },
     walls: {
-      color: '#3a2440', // Lighter plum walls frame the tray and bounce light
+      color: '#3a2440',
       material: {
         roughness: 0.9,
         metalness: 0.0,
       },
-      visible: true,
+      visible: false, // The shaded lip frames Classic; transparent walls still collide.
       height: 6,
     },
     ceiling: {
@@ -536,36 +453,14 @@ export const fantasyTheme: Theme = {
         secondary: '#d4c4a8', // Aged parchment
         muted: '#bda78a', // Weathered parchment-brown (worst 4.90:1)
       },
-      dice: {
-        highlight: '#ffd700',
-        shadow: '#1a1a0f',
-      },
     },
 
     typography: {
       fontFamily: {
         primary: '"Cinzel", "Trajan Pro", Georgia, serif',
+        display: '"Cinzel", "Trajan Pro", Georgia, serif',
         mono: '"Courier Prime", "Courier New", monospace',
       },
-      fontSize: {
-        xs: '0.75rem',
-        sm: '0.875rem',
-        base: '1rem',
-        lg: '1.125rem',
-        xl: '1.25rem',
-        '2xl': '1.5rem',
-        '3xl': '1.875rem',
-      },
-      fontWeight: {
-        normal: '400',
-        medium: '500',
-        semibold: '600',
-        bold: '700',
-      },
-    },
-
-    spacing: {
-      unit: '0.25rem',
     },
 
     effects: {
@@ -573,16 +468,13 @@ export const fantasyTheme: Theme = {
         sm: '0.125rem', // Sharper corners for fantasy aesthetic
         md: '0.25rem',
         lg: '0.5rem',
-        full: '9999px',
       },
+      borderWidth: 2,
+      depth: 3,
+      tableFrame: false,
       shadows: {
-        sm: '0 2px 4px 0 rgba(26, 26, 15, 0.3)',
         md: '0 4px 8px -1px rgba(26, 26, 15, 0.4), 0 2px 4px -1px rgba(26, 26, 15, 0.3)',
         lg: '0 10px 20px -3px rgba(26, 26, 15, 0.5), 0 4px 8px -2px rgba(26, 26, 15, 0.4)',
-      },
-      gradients: {
-        primary: 'linear-gradient(135deg, #4a7c2e 0%, #1c330e 100%)',
-        secondary: 'linear-gradient(135deg, #ffd700 0%, #daa520 100%)',
       },
     },
   },
@@ -716,36 +608,14 @@ export const critterForestTheme: Theme = {
         secondary: '#ffe4e1', // Misty rose
         muted: '#d9ad80', // Tan (worst 5.38:1)
       },
-      dice: {
-        highlight: '#ff69b4',
-        shadow: '#2d3319',
-      },
     },
 
     typography: {
       fontFamily: {
         primary: '"Comic Neue", "Quicksand", "Segoe UI", sans-serif',
+        display: '"Comic Neue", "Quicksand", "Segoe UI", sans-serif',
         mono: '"Courier Prime", "Courier New", monospace',
       },
-      fontSize: {
-        xs: '0.75rem',
-        sm: '0.875rem',
-        base: '1rem',
-        lg: '1.125rem',
-        xl: '1.25rem',
-        '2xl': '1.5rem',
-        '3xl': '1.875rem',
-      },
-      fontWeight: {
-        normal: '400',
-        medium: '500',
-        semibold: '600',
-        bold: '700',
-      },
-    },
-
-    spacing: {
-      unit: '0.25rem',
     },
 
     effects: {
@@ -753,16 +623,13 @@ export const critterForestTheme: Theme = {
         sm: '0.5rem', // Rounder for cute aesthetic
         md: '0.75rem',
         lg: '1rem',
-        full: '9999px',
       },
+      borderWidth: 2,
+      depth: 3,
+      tableFrame: false,
       shadows: {
-        sm: '0 2px 4px 0 rgba(139, 90, 60, 0.2)',
         md: '0 4px 8px -1px rgba(139, 90, 60, 0.3), 0 2px 4px -1px rgba(139, 90, 60, 0.2)',
         lg: '0 10px 20px -3px rgba(139, 90, 60, 0.4), 0 4px 8px -2px rgba(139, 90, 60, 0.3)',
-      },
-      gradients: {
-        primary: 'linear-gradient(135deg, #ff9ecb 0%, #ff1493 100%)',
-        secondary: 'linear-gradient(135deg, #ffd700 0%, #ff9ecb 100%)',
       },
     },
   },
@@ -895,36 +762,14 @@ export const dungeonCastleTheme: Theme = {
         secondary: '#b0b0b0', // Gray (worst 6.00:1)
         muted: '#9c9c9c', // Dim gray (worst 5.19:1)
       },
-      dice: {
-        highlight: '#8b0000',
-        shadow: '#000000',
-      },
     },
 
     typography: {
       fontFamily: {
         primary: '"Uncial Antiqua", "MedievalSharp", Georgia, serif',
+        display: '"Uncial Antiqua", "MedievalSharp", Georgia, serif',
         mono: '"Courier New", monospace',
       },
-      fontSize: {
-        xs: '0.75rem',
-        sm: '0.875rem',
-        base: '1rem',
-        lg: '1.125rem',
-        xl: '1.25rem',
-        '2xl': '1.5rem',
-        '3xl': '1.875rem',
-      },
-      fontWeight: {
-        normal: '400',
-        medium: '500',
-        semibold: '600',
-        bold: '700',
-      },
-    },
-
-    spacing: {
-      unit: '0.25rem',
     },
 
     effects: {
@@ -932,16 +777,13 @@ export const dungeonCastleTheme: Theme = {
         sm: '0.0rem', // Sharp corners for dungeon aesthetic
         md: '0.125rem',
         lg: '0.25rem',
-        full: '9999px',
       },
+      borderWidth: 2,
+      depth: 3,
+      tableFrame: false,
       shadows: {
-        sm: '0 2px 4px 0 rgba(139, 0, 0, 0.5)',
         md: '0 4px 8px -1px rgba(139, 0, 0, 0.6), 0 2px 4px -1px rgba(0, 0, 0, 0.8)',
         lg: '0 10px 20px -3px rgba(139, 0, 0, 0.7), 0 4px 8px -2px rgba(0, 0, 0, 0.9)',
-      },
-      gradients: {
-        primary: 'linear-gradient(135deg, #1a1a1a 0%, #000000 100%)',
-        secondary: 'linear-gradient(135deg, #ef7367 0%, #8b0000 100%)',
       },
     },
   },
@@ -1066,36 +908,14 @@ export const neonCyberCityTheme: Theme = {
         secondary: '#ff36ff', // Magenta, one notch brighter (worst 5.28:1)
         muted: '#b57ae8', // Purple, one notch brighter (worst 5.33:1)
       },
-      dice: {
-        highlight: '#00ffff',
-        shadow: '#ff00ff',
-      },
     },
 
     typography: {
       fontFamily: {
         primary: '"VT323", "Press Start 2P", "Courier New", monospace',
+        display: '"VT323", "Press Start 2P", "Courier New", monospace',
         mono: '"VT323", "Courier New", monospace',
       },
-      fontSize: {
-        xs: '0.75rem',
-        sm: '0.875rem',
-        base: '1rem',
-        lg: '1.125rem',
-        xl: '1.25rem',
-        '2xl': '1.5rem',
-        '3xl': '1.875rem',
-      },
-      fontWeight: {
-        normal: '400',
-        medium: '400', // Pixel fonts don't vary much
-        semibold: '400',
-        bold: '400',
-      },
-    },
-
-    spacing: {
-      unit: '0.25rem',
     },
 
     effects: {
@@ -1103,16 +923,13 @@ export const neonCyberCityTheme: Theme = {
         sm: '0.0rem', // Pixel-perfect sharp edges
         md: '0.0rem',
         lg: '0.0rem',
-        full: '0.0rem', // Even "round" elements are pixelated
       },
+      borderWidth: 2,
+      depth: 3,
+      tableFrame: false,
       shadows: {
-        sm: '0 0 4px 0 rgba(0, 255, 255, 0.5)',
         md: '0 0 8px 2px rgba(0, 255, 255, 0.6), 0 0 12px 4px rgba(255, 0, 255, 0.4)',
         lg: '0 0 16px 4px rgba(0, 255, 255, 0.7), 0 0 24px 8px rgba(255, 0, 255, 0.5)',
-      },
-      gradients: {
-        primary: 'linear-gradient(135deg, #00ffff 0%, #ff00ff 100%)',
-        secondary: 'linear-gradient(135deg, #ff00ff 0%, #ff1493 100%)',
       },
     },
   },

@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { normalizePersistedSavedRollsState, useSavedRollsStore } from './useSavedRollsStore'
+import type { User } from '@supabase/supabase-js'
+import { useAuthStore } from './useAuthStore'
+import { createAndStartEditingRoll, normalizePersistedSavedRollsState, saveAndStopEditing, useSavedRollsStore } from './useSavedRollsStore'
 import {
   createAnonymousRollSource,
   createSpecificDieRollSource,
@@ -139,6 +141,169 @@ describe('useSavedRollsStore sync revisions and tombstones', () => {
   function revisionOf(id = 'r1'): number | undefined {
     return useSavedRollsStore.getState().savedRolls.find(r => r.id === id)?.updatedAt
   }
+
+  const key = 'dicesuki-saved-rolls'
+  function writeOtherTab(savedRolls: SavedRoll[], deletedRolls: Record<string, number> = {}) {
+    const bytes = JSON.stringify({ version: 2, state: { savedRolls, deletedRolls, currentlyEditing: null } })
+    localStorage.setItem(key, bytes)
+    return bytes
+  }
+
+  it('saves the selected die and revises the same roll without changing its identity', () => {
+    const { id } = createAndStartEditingRoll()
+    const store = useSavedRollsStore.getState()
+    store.updateCurrentRoll({ name: 'Counterattack', tags: ['shield', 'reaction'], description: 'After a miss' })
+    store.addDiceEntry(entry('blade', 'd20', 1, [createSpecificDieRollSource('jade')]))
+    saveAndStopEditing()
+    const first = useSavedRollsStore.getState().savedRolls[0]
+    expect(first.id).toBe(id)
+    expect(getSpecificDieIds(first.dice[0])).toEqual(['jade'])
+    expect(useSavedRollsStore.getState().currentlyEditing).toBeNull()
+
+    store.startEditing(first)
+    store.updateCurrentRoll({ flatBonus: 3 })
+    saveAndStopEditing()
+    store.toggleFavorite(id)
+    const { savedRolls, currentlyEditing } = useSavedRollsStore.getState()
+    expect(currentlyEditing).toBeNull()
+    expect(savedRolls).toMatchObject([{ id, flatBonus: 3, createdAt: first.createdAt, dice: first.dice }])
+    expect(savedRolls[0].updatedAt).toBeGreaterThan(first.updatedAt!)
+    expect(store.getFavoriteRolls()).toEqual(savedRolls)
+    expect(store.getAllTags()).toEqual(['reaction', 'shield'])
+    expect(store.getRollsByTag('shield')).toEqual(savedRolls)
+    expect(store.searchRolls('MISS')).toEqual(savedRolls)
+    expect(store.searchRolls('attack')).toEqual(savedRolls)
+    expect(JSON.parse(localStorage.getItem(key)!).state.savedRolls).toEqual(savedRolls)
+  })
+
+  it.each(['changed', 'deleted'])('keeps an open draft if its origin was %s', change => {
+    seedStaleRoll()
+    const store = useSavedRollsStore.getState()
+    store.startEditing(store.savedRolls[0])
+    store.updateCurrentRoll({ flatBonus: 4 })
+    if (change === 'changed') store.updateRoll('r1', { flatBonus: 7 })
+    else store.deleteRoll('r1')
+    const latest = localStorage.getItem(key)
+    expect(saveAndStopEditing).toThrow(/Save a copy/)
+    expect(localStorage.getItem(key)).toBe(latest)
+    expect(useSavedRollsStore.getState().currentlyEditing).toMatchObject({ id: 'r1', flatBonus: 4 })
+  })
+
+  it('applies edits to disk without losing usage, unrelated changes or tombstones', () => {
+    seedStaleRoll()
+    const current = useSavedRollsStore.getState().savedRolls[0]
+    const other = { ...baseRoll, name: 'From B' }
+    const deletedRolls = { gone: Date.now() }
+    writeOtherTab([{ ...current, lastUsed: 788 }, other], deletedRolls)
+    useSavedRollsStore.getState().updateRoll('r1', { name: 'From A' })
+    const persisted = JSON.parse(localStorage.getItem(key)!).state
+    expect(persisted.savedRolls).toMatchObject([{ name: 'From A', lastUsed: 788 }, other])
+    expect(persisted.deletedRolls).toEqual(deletedRolls)
+    expect(useSavedRollsStore.getState().savedRolls).toEqual(persisted.savedRolls)
+  })
+
+  it('does not revive a row suppressed by a durable tombstone', () => {
+    seedStaleRoll()
+    const store = useSavedRollsStore.getState()
+    const bytes = writeOtherTab(store.savedRolls, { r1: Date.now() })
+    expect(() => store.updateRoll('r1', { name: 'Old draft' })).toThrow(/save a copy/i)
+    store.markRollAsUsed('r1')
+    expect(localStorage.getItem(key)).toBe(bytes)
+  })
+
+  it('only publishes usage with the latest unrelated rolls and deletions', () => {
+    seedStaleRoll()
+    const store = useSavedRollsStore.getState()
+    const deletedRolls = { gone: Date.now() }
+    writeOtherTab([...store.savedRolls, baseRoll], deletedRolls)
+    store.markRollAsUsed('r1')
+    const persisted = JSON.parse(localStorage.getItem(key)!).state
+    expect(persisted.savedRolls).toEqual([
+      { ...store.savedRolls[0], lastUsed: expect.any(Number) }, baseRoll,
+    ])
+    expect(persisted.deletedRolls).toEqual(deletedRolls)
+    expect(useSavedRollsStore.getState()).toMatchObject(persisted)
+  })
+
+  it('cannot stamp, delete, duplicate or favorite a different revision under the same id', () => {
+    seedStaleRoll()
+    const store = useSavedRollsStore.getState()
+    const bytes = writeOtherTab([{ ...store.savedRolls[0], name: 'New', updatedAt: 2000 }])
+    store.markRollAsUsed('r1')
+    for (const action of [store.deleteRoll, store.duplicateRoll, store.toggleFavorite]) {
+      expect(() => action('r1')).toThrow(/reload/i)
+    }
+    expect(localStorage.getItem(key)).toBe(bytes)
+    expect(useSavedRollsStore.getState()).toBe(store)
+  })
+
+  it('leaves both storage and subscribers alone if usage cannot read the current snapshot', () => {
+    seedStaleRoll()
+    const store = useSavedRollsStore.getState()
+    const bytes = localStorage.getItem(key)
+    const spy = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('denied') })
+    try { store.markRollAsUsed('r1') } finally { spy.mockRestore() }
+    expect(useSavedRollsStore.getState()).toBe(store)
+    expect(localStorage.getItem(key)).toBe(bytes)
+  })
+
+  it('makes consecutive edits distinct even with a stalled clock', () => {
+    const now = Date.now()
+    seedStaleRoll(now)
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(now)
+    try {
+      useSavedRollsStore.getState().updateRoll('r1', { name: 'Next' })
+      expect(revisionOf()).toBeGreaterThan(now)
+    } finally { clock.mockRestore() }
+  })
+
+  it('keeps saved rolls readable when sync metadata cannot be parsed, but declines edits', async () => {
+    const bytes = writeOtherTab([baseRoll])
+    localStorage.setItem('dicesuki-sync-meta', '{')
+    await useSavedRollsStore.persist.rehydrate()
+    const store = useSavedRollsStore.getState()
+    expect(store.savedRolls).toEqual([baseRoll])
+    expect(() => store.updateRoll(baseRoll.id, { name: 'New' })).toThrow(/storage/i)
+    store.markRollAsUsed(baseRoll.id)
+    expect(localStorage.getItem(key)).toBe(bytes)
+  })
+
+  it('permits a guest save after dataSync resets the old cache before claiming an empty account', () => {
+    localStorage.setItem('dicesuki-sync-meta', JSON.stringify({ owner: 'a', users: {} }))
+    seedStaleRoll()
+    const auth = useAuthStore.getState()
+    try {
+      useAuthStore.setState({ status: 'authenticated', user: { id: 'b' } as User })
+      expect(() => useSavedRollsStore.getState().addRoll(baseRoll)).toThrow(/account/i)
+      useSavedRollsStore.setState({ savedRolls: [], deletedRolls: {}, currentlyEditing: null })
+      localStorage.setItem('dicesuki-sync-meta', JSON.stringify({ owner: 'b', users: {} }))
+      useAuthStore.setState({ status: 'guest', user: null })
+      useSavedRollsStore.getState().addRoll(baseRoll)
+      expect(JSON.parse(localStorage.getItem(key)!).state.savedRolls).toMatchObject([baseRoll])
+    } finally { useAuthStore.setState(auth) }
+  })
+
+  it('refuses to mix another account’s disk cache into this tab', () => {
+    localStorage.setItem('dicesuki-sync-meta', JSON.stringify({ owner: 'a', users: {} }))
+    seedStaleRoll()
+    const store = useSavedRollsStore.getState()
+    localStorage.setItem('dicesuki-sync-meta', JSON.stringify({ owner: 'b', users: {} }))
+    const bytes = writeOtherTab([baseRoll])
+    expect(() => store.addRoll({ ...baseRoll, id: 'copy' })).toThrow(/account/i)
+    store.markRollAsUsed('r1')
+    expect(useSavedRollsStore.getState()).toBe(store)
+    expect(localStorage.getItem(key)).toBe(bytes)
+  })
+
+  it.each(['{', '{"version":3,"state":{"savedRolls":[]}}', '{"version":2,"state":{"savedRolls":[null]}}'])('preserves rejected storage %s', bytes => {
+    seedStaleRoll()
+    const store = useSavedRollsStore.getState()
+    localStorage.setItem(key, bytes)
+    expect(() => store.addRoll(baseRoll)).toThrow(/storage/i)
+    store.markRollAsUsed('r1')
+    expect(useSavedRollsStore.getState()).toBe(store)
+    expect(localStorage.getItem(key)).toBe(bytes)
+  })
 
   // Each case compares against a PINNED stale revision rather than against the
   // previous call's value. Asserting `>= previous` was tautological: an action

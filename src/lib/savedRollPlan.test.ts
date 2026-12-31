@@ -137,6 +137,7 @@ describe('aggregateSavedRollPlan — plain sums', () => {
       kept: true,
       isGroupRoot: true,
       bonus: 0,
+      score: 4,
     })
     expect(aggregate.dice.get('die-b')!.kept).toBe(true)
   })
@@ -181,6 +182,7 @@ describe('aggregateSavedRollPlan — plain sums', () => {
       kept: true,
       isGroupRoot: true,
       bonus: 2,
+      score: 11,
     })
     expect(aggregate.dice.get('boom')).toEqual({
       entryId: 'e1',
@@ -691,18 +693,27 @@ describe('selectRerollTargets', () => {
 describe('getExplodeFace', () => {
   it('resolves "max" per die type', () => {
     // Arrange / Act / Assert
-    expect(getExplodeFace('d6', { on: 'max' })).toBe(6)
-    expect(getExplodeFace('d10', { on: 'max' })).toBe(10)
-    expect(getExplodeFace('d20', { on: 'max' })).toBe(20)
+    expect(getExplodeFace({ type: 'd6' }, { on: 'max' })).toBe(6)
+    expect(getExplodeFace({ type: 'd10' }, { on: 'max' })).toBe(9)
+    expect(getExplodeFace({ type: 'd10', d10ZeroIsTen: true }, { on: 'max' })).toBe(10)
+    expect(getExplodeFace({ type: 'd20' }, { on: 'max' })).toBe(20)
   })
 
   it('passes a numeric trigger through unchanged', () => {
     // Arrange / Act / Assert
-    expect(getExplodeFace('d20', { on: 5 })).toBe(5)
+    expect(getExplodeFace({ type: 'd20' }, { on: 5 })).toBe(5)
   })
 })
 
 describe('selectExplosionTargets', () => {
+  it('uses the same maximum as the calculator for an ordinary and source d10', () => {
+    const entry = makeEntry({ id: 'd', type: 'd10', quantity: 2, exploding: { on: 'max' } })
+    const landed = faces({ nine: 9, zero: 0 })
+    const targets = (d: typeof entry) => selectExplosionTargets(planWithGroups(d, ['nine', 'zero']), landed)
+    expect(targets(entry).map(t => t.groupIndex)).toEqual([0])
+    expect(targets({ ...entry, d10ZeroIsTen: true }).map(t => t.groupIndex)).toEqual([1])
+  })
+
   it('selects a group whose newest member landed on the max face', () => {
     // Arrange
     const entry = makeEntry({

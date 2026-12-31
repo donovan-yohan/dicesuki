@@ -7,6 +7,7 @@
 
 import { useEffect, useState, type ReactNode } from 'react'
 import { defaultTheme, type Theme } from '../themes/tokens'
+import { interfaceVariables } from '../themes/interfaceVariables'
 import { THEME_REGISTRY, getThemeById } from '../themes/registry'
 import { useSettingsStore } from '../store/useSettingsStore'
 import { ThemeContext, type ThemeContextValue } from './ThemeContext'
@@ -129,64 +130,10 @@ export function ThemeProvider({ children }: ThemeProviderProps) {
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>
 }
 
-type UISkin = 'classic' | 'woodland' | 'cyberpunk' | 'monster-dungeon'
-
-// Presentation only: room environment and gameplay remain with their existing
-// owners. Legacy IDs resolve to current worlds before reaching this projection.
-const UI_SKINS: Readonly<Record<string, UISkin>> = {
-  'sunlit-glade-cel': 'woodland',
-  'cyberpunk-cutline': 'cyberpunk',
-  'monster-dungeon': 'monster-dungeon',
-}
-
 function applyCSSVariables(theme: Theme) {
   const root = document.documentElement
-  const { tokens } = theme
   root.dataset.theme = theme.id
-  root.dataset.uiSkin = UI_SKINS[theme.id] ?? 'classic'
-
-  root.style.setProperty('--color-primary', tokens.colors.primary)
-  root.style.setProperty('--color-secondary', tokens.colors.secondary)
-  root.style.setProperty('--color-accent', tokens.colors.accent)
-  root.style.setProperty('--color-on-accent', tokens.colors.onAccent)
-  root.style.setProperty('--color-background', tokens.colors.background)
-  root.style.setProperty('--color-surface', tokens.colors.surface)
-  root.style.setProperty('--color-error', tokens.colors.error)
-  root.style.setProperty('--color-text-primary', tokens.colors.text.primary)
-  root.style.setProperty('--color-text-secondary', tokens.colors.text.secondary)
-  root.style.setProperty('--color-text-muted', tokens.colors.text.muted)
-  root.style.setProperty('--color-dice-highlight', tokens.colors.dice.highlight)
-  root.style.setProperty('--color-dice-shadow', tokens.colors.dice.shadow)
-
-  root.style.setProperty('--font-family-primary', tokens.typography.fontFamily.primary)
-  root.style.setProperty('--font-family-mono', tokens.typography.fontFamily.mono)
-
-  root.style.setProperty('--font-size-xs', tokens.typography.fontSize.xs)
-  root.style.setProperty('--font-size-sm', tokens.typography.fontSize.sm)
-  root.style.setProperty('--font-size-base', tokens.typography.fontSize.base)
-  root.style.setProperty('--font-size-lg', tokens.typography.fontSize.lg)
-  root.style.setProperty('--font-size-xl', tokens.typography.fontSize.xl)
-  root.style.setProperty('--font-size-2xl', tokens.typography.fontSize['2xl'])
-  root.style.setProperty('--font-size-3xl', tokens.typography.fontSize['3xl'])
-
-  root.style.setProperty('--font-weight-normal', tokens.typography.fontWeight.normal)
-  root.style.setProperty('--font-weight-medium', tokens.typography.fontWeight.medium)
-  root.style.setProperty('--font-weight-semibold', tokens.typography.fontWeight.semibold)
-  root.style.setProperty('--font-weight-bold', tokens.typography.fontWeight.bold)
-
-  root.style.setProperty('--spacing-unit', tokens.spacing.unit)
-
-  root.style.setProperty('--border-radius-sm', tokens.effects.borderRadius.sm)
-  root.style.setProperty('--border-radius-md', tokens.effects.borderRadius.md)
-  root.style.setProperty('--border-radius-lg', tokens.effects.borderRadius.lg)
-  root.style.setProperty('--border-radius-full', tokens.effects.borderRadius.full)
-
-  root.style.setProperty('--shadow-sm', tokens.effects.shadows.sm)
-  root.style.setProperty('--shadow-md', tokens.effects.shadows.md)
-  root.style.setProperty('--shadow-lg', tokens.effects.shadows.lg)
-
-  root.style.setProperty('--gradient-primary', tokens.effects.gradients.primary)
-  root.style.setProperty('--gradient-secondary', tokens.effects.gradients.secondary)
+  for (const [name, value] of Object.entries(interfaceVariables(theme))) root.style.setProperty(name, value)
 }
 
 function preloadThemeAssets(theme: Theme) {

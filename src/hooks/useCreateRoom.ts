@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
+import { parseRoomCode } from '../lib/roomLinks'
 import { useNavigate } from 'react-router-dom'
 import {
   checkRoomServerReadiness,
@@ -6,7 +7,7 @@ import {
   type RoomServerMode,
   type RoomServerReadinessState,
 } from '../lib/multiplayerServer'
-import { COLDSTART_WAKING_BODY } from '../lib/coldStartWait'
+import { COLDSTART_ATTEMPT_TIMEOUT_MS, COLDSTART_WAKING_BODY } from '../lib/coldStartWait'
 
 /**
  * `'waking'` is the phase-2 stage of the staged cold-start wait: we have been
@@ -36,7 +37,7 @@ export interface UseCreateRoomOptions {
    * carried-dice setup) keyed to the exact room, so it can never be applied to a
    * different room the user later joins.
    */
-  onRoomCreated?: (roomId: string) => void
+  onRoomCreated?: (roomId: string) => void | { entryKey: string }
 }
 
 interface UseCreateRoomResult {
@@ -74,29 +75,19 @@ export function useCreateRoom(options: UseCreateRoomOptions = {}): UseCreateRoom
   const isCreating = phase !== 'idle'
 
   // Guard every post-await setState: a 3-minute wait easily outlives the panel.
-  const mountedRef = useRef(true)
   const abortRef = useRef<AbortController | null>(null)
-  // Only the newest call may drive the UI. Without this, a second createRoom()
-  // started while the first is still waiting has its phase clobbered back to
-  // 'idle' by the first call's `finally` — the panel would look ready while a
-  // wait was still running. The `fetch`-and-navigate tail has no abort signal
-  // of its own, so a generation check is the guard that covers every await.
-  const runIdRef = useRef(0)
-  useEffect(() => {
-    mountedRef.current = true
-    return () => {
-      mountedRef.current = false
-      abortRef.current?.abort()
-    }
+  useLayoutEffect(() => () => {
+    abortRef.current?.abort()
+    abortRef.current = null
   }, [])
 
   async function createRoom(): Promise<void> {
     // Re-entry supersedes the in-flight attempt: stop its polling immediately
     // rather than leaving two waits hammering /health.
     abortRef.current?.abort()
-    const runId = ++runIdRef.current
-    const isCurrent = () => mountedRef.current && runIdRef.current === runId
     const controller = new AbortController()
+    const isCurrent = () => abortRef.current === controller
+    let timeout: number | undefined
     abortRef.current = controller
     setPhase('checking')
     setWakingMessage(null)
@@ -129,28 +120,33 @@ export function useCreateRoom(options: UseCreateRoomOptions = {}): UseCreateRoom
 
       // Ready — continue automatically into creation, no extra click.
       setPhase('creating')
-      const response = await fetch(`${config.httpUrl}/api/rooms`, { method: 'POST' })
+      timeout = window.setTimeout(() => controller.abort(), COLDSTART_ATTEMPT_TIMEOUT_MS)
+      const response = await fetch(`${config.httpUrl}/api/rooms`, { method: 'POST', signal: controller.signal })
       if (!response.ok) {
         throw new Error('Failed to create room')
       }
-      const data = await response.json() as { roomId?: unknown }
-      if (typeof data.roomId !== 'string') {
+      const data: unknown = await response.json()
+      if (!data || typeof data !== 'object' || !('roomId' in data)
+        || typeof data.roomId !== 'string' || parseRoomCode(data.roomId) !== data.roomId) {
         throw new Error('Room server response did not include a roomId')
       }
       // A superseded attempt must not stash carry state or navigate — that
       // would hand the newer attempt's room off to the stale one's setup.
       if (!isCurrent()) return
+      if (controller.signal.aborted) throw new Error('Room creation timed out')
 
       // Room exists now: let the caller key any hand-off state to this exact id
       // before we navigate into it.
-      options.onRoomCreated?.(data.roomId)
+      const state = options.onRoomCreated?.(data.roomId)
 
       const params = new URLSearchParams()
       if (options.themeId) {
         params.set('theme', options.themeId)
       }
       const query = params.toString()
-      navigate(`/room/${data.roomId}${query ? `?${query}` : ''}`)
+      const path = `/room/${data.roomId}${query ? `?${query}` : ''}`
+      if (state) navigate(path, { state })
+      else navigate(path)
     } catch (err) {
       if (!isCurrent()) return
       console.error('Failed to create room:', err)
@@ -161,6 +157,7 @@ export function useCreateRoom(options: UseCreateRoomOptions = {}): UseCreateRoom
         command: config.startCommand,
       })
     } finally {
+      window.clearTimeout(timeout)
       // Only the newest attempt may return the panel to idle; a superseded one
       // must leave the live attempt's phase alone.
       if (isCurrent()) {

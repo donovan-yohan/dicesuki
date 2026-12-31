@@ -120,6 +120,27 @@ describe('RollDicePicker', () => {
     ])
   })
 
+  it('can replace an exact die with a set or auto without first unpinning it', () => {
+    const entry = { ...makeEntry([createSpecificDieRollSource('die-a')]), standardThemeId: 'default' as const }
+    const { onChange } = renderPicker({ entry })
+    const byName = (name: string) => screen.getByRole('button', { name })
+    expect(byName('Classic')).toHaveAttribute('aria-pressed', 'false')
+    fireEvent.click(byName('Woodland'))
+    fireEvent.click(byName('Any d20'))
+    expect(onChange.mock.calls.map(([next]) => next.standardThemeId)).toEqual(['sunlit-glade-cel', undefined])
+    for (const [next] of onChange.mock.calls) {
+      expect(next.sources).toEqual([createAnonymousRollSource(1)])
+      expect(next.quantity).toBe(1)
+    }
+  })
+
+  it('never guesses which die to replace in a full multi-die term', () => {
+    const entry = makeEntry([createSpecificDieRollSource('die-a'), createSpecificDieRollSource('die-b')])
+    renderPicker({ entry, ownedDice: [makeDie(), makeDie({ id: 'die-b', name: 'Jade' }), makeDie({ id: 'spare', name: 'Spare' })] })
+    expect(screen.getByRole('button', { name: /Spare — every slot/ })).toBeDisabled()
+    expect(screen.queryByRole('group', { name: 'Dice set' })).not.toBeInTheDocument()
+  })
+
   it('closes on a backdrop press and release, but not on a click inside', () => {
     const { onClose } = renderPicker()
     const backdrop = screen.getByRole('presentation')

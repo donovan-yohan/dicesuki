@@ -2,7 +2,8 @@ import { useEffect, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import { useDeviceMotionRef } from '../../contexts/DeviceMotionContext'
 import { useUIStore } from '../../store/useUIStore'
-import { useMultiplayerStore } from '../../store/useMultiplayerStore'
+import { SOLO_WORKER_SERVER_URL, useMultiplayerStore } from '../../store/useMultiplayerStore'
+import { boxRotation } from '../../lib/tableCamera'
 import { rotateXZ } from '../../lib/viewRotation'
 
 const ZERO_FIELD: [number, number, number] = [0, 0, 0]
@@ -28,7 +29,7 @@ export function MultiplayerMotionController() {
   const { motionFieldRef, angularMotionFieldRef } = useDeviceMotionRef()
   const wasEnabledRef = useRef(false)
 
-  useFrame(() => {
+  useFrame(({ size }) => {
     const motionEnabled = useUIStore.getState().motionMode
 
     if (!motionEnabled) {
@@ -45,7 +46,8 @@ export function MultiplayerMotionController() {
     // so "shake toward there" matches what the player sees (ADR 009). Drag/throw
     // ride the actual camera, so only this sensor-derived vector needs rotating.
     const field = motionFieldRef.current
-    const viewRotation = useUIStore.getState().viewRotation
+    const { engineConfig, serverUrl } = useMultiplayerStore.getState()
+    const viewRotation = boxRotation(useUIStore.getState().viewRotation, engineConfig, size, serverUrl === SOLO_WORKER_SERVER_URL)
     const aligned = viewRotation === 0 ? field : rotateXZ(field, viewRotation)
     const angularField = angularMotionFieldRef.current
     const alignedAngular = viewRotation === 0

@@ -21,7 +21,7 @@ use crate::physics::{
     MOTION_FIELD_MAX_ANGULAR_SPEED, MOTION_FIELD_STALE_MS, TICK_DT,
 };
 use crate::dice::{clamp_position_within, clamp_spawn_position, create_dice_body_with_material, generate_roll_impulse, generate_roll_spin, generate_spawn_position};
-use crate::face_detection::detect_face_value;
+use crate::face_detection::{detect_face_value, turn_to_face};
 use log::warn;
 
 /// Result of a single [`Room::physics_tick`]: `(snapshot, newly_settled, knocked)`.
@@ -401,6 +401,21 @@ pub struct ServerDie {
     /// [`SETTLED_ORIENTATION_KNOCK_ANGLE`] from it has changed face and must
     /// re-detect, even if it never crossed the velocity knock thresholds.
     pub settled_rotation: Option<[f32; 4]>,
+    /// Result this die must still show once it stops, because the table was resized
+    /// or the die was carried to another one, and nobody rolled it. Cleared as soon
+    /// as the table is still, or by the next roll, drag or shake.
+    pub kept_face: Option<u32>,
+}
+
+impl ServerDie {
+    /// Put a moved die back through the settle pipeline, like every other wake path
+    /// (roll, escape-reset, knock), so its new position reaches clients.
+    fn resume_rolling(&mut self) {
+        self.is_rolling = true;
+        self.face_value = None;
+        self.rest_start_tick = None;
+        self.settled_rotation = None;
+    }
 }
 
 pub struct DiceSpawnRequest {
@@ -484,6 +499,8 @@ pub struct Room {
     /// aspect-fitted footprint. Drives the physics walls, escape recovery, and the
     /// `EngineConfig` shipped on `room_state.config`.
     pub bounds: ArenaBounds,
+    /// Table the host chose while dice were in play. Applied once they stop.
+    waiting_arena: Option<ArenaBounds>,
     /// The current host (room creator, then oldest remaining player on transfer).
     /// `None` only when the room is empty.
     pub host_id: Option<String>,
@@ -498,6 +515,70 @@ pub struct Room {
     /// ring ever accepted, including the ones it has since evicted, which is
     /// what makes ring overflow detectable by an out-of-band reader (#255).
     next_roll_seq: u64,
+}
+
+/// A die lying still, with the corners of the upright box around it.
+struct RestingDie {
+    id: String,
+    handle: RigidBodyHandle,
+    at: [f32; 3],
+    min: [f32; 3],
+    max: [f32; 3],
+}
+
+/// Floor covered by a die: least X, greatest X, least Z, greatest Z.
+type Floor = [f32; 4];
+
+fn floors_touch(a: Floor, b: Floor) -> bool {
+    const GAP: f32 = 0.03;
+    a[0] < b[1] + GAP && b[0] < a[1] + GAP && a[2] < b[3] + GAP && b[2] < a[3] + GAP
+}
+
+impl RestingDie {
+    fn floor_at(&self, x: f32, z: f32) -> Floor {
+        [x + self.min[0] - self.at[0], x + self.max[0] - self.at[0], z + self.min[2] - self.at[2], z + self.max[2] - self.at[2]]
+    }
+
+    fn is_over(&self, other: &Self) -> bool {
+        floors_touch(self.floor_at(self.at[0], self.at[2]), other.floor_at(other.at[0], other.at[2]))
+    }
+}
+
+/// Free floor for each die in turn, clear of `taken` and of each other: the nearest
+/// to where it is. `None` when the floor is full.
+#[allow(clippy::cast_precision_loss, clippy::cast_possible_truncation, clippy::cast_sign_loss)] // a few hundred steps at most
+fn find_spots(dice: &[RestingDie], mut taken: Vec<Floor>, bounds: &ArenaBounds) -> Vec<Option<[f32; 2]>> {
+    const STEP: f32 = 0.2;
+    const WALL_GAP: f32 = 0.05;
+    dice.iter().map(|die| {
+        let size = die.floor_at(0.0, 0.0);
+        let (min_x, max_x) = (WALL_GAP - bounds.half_x - size[0], bounds.half_x - WALL_GAP - size[1]);
+        let (min_z, max_z) = (WALL_GAP - bounds.half_z - size[2], bounds.half_z - WALL_GAP - size[3]);
+        if min_x > max_x || min_z > max_z {
+            return None;
+        }
+        let near = clamp_position_within(die.at, bounds, DRAG_WALL_MARGIN);
+        let cost = |x: f32, z: f32| (x - near[0]).powi(2) + (z - near[2]).powi(2);
+        let mut best = None;
+        let mut least = f32::INFINITY;
+        let mut consider = |x: f32, z: f32| {
+            let cost = cost(x, z);
+            if cost < least && !taken.iter().any(|floor| floors_touch(die.floor_at(x, z), *floor)) {
+                least = cost;
+                best = Some([x, z]);
+            }
+        };
+        consider(near[0].clamp(min_x, max_x), near[2].clamp(min_z, max_z));
+        for row in 0..=((max_z - min_z) / STEP) as usize {
+            for column in 0..=((max_x - min_x) / STEP) as usize {
+                consider(min_x + column as f32 * STEP, min_z + row as f32 * STEP);
+            }
+        }
+        if let Some([x, z]) = best {
+            taken.push(die.floor_at(x, z));
+        }
+        best
+    }).collect()
 }
 
 impl Room {
@@ -521,6 +602,7 @@ impl Room {
             next_join_seq: 0,
             recent_rolls: Vec::new(),
             next_roll_seq: 0,
+            waiting_arena: None,
         }
     }
 
@@ -771,7 +853,12 @@ impl Room {
                 .collect();
 
             for die_id in &target_ids {
-                if let Some(die) = self.dice.get(die_id) {
+                if let Some(die) = self.dice.get_mut(die_id) {
+                    // A shake is a throw, so whatever it lands on counts. Only a shake
+                    // spins dice; a phone held at an angle just leans on them.
+                    if delta_omega != [0.0, 0.0, 0.0] {
+                        die.kept_face = None;
+                    }
                     if let Some(handle) = die.body_handle {
                         if delta_v != [0.0, 0.0, 0.0] {
                             self.physics.apply_velocity_impulse(handle, delta_v);
@@ -846,6 +933,7 @@ impl Room {
     /// now empty. Inspect `host_id` before and after to detect a transfer.
     pub fn remove_player(&mut self, player_id: &str) -> Vec<String> {
         self.players.remove(player_id);
+        self.let_go(player_id);
         let removed_dice_ids: Vec<String> = self.dice.iter()
             .filter(|(_, d)| d.owner_id == player_id)
             .map(|(id, _)| id.clone())
@@ -864,6 +952,18 @@ impl Room {
         }
         self.touch();
         removed_dice_ids
+    }
+
+    /// Drop every die this player is holding, theirs or not. Nobody is left to send
+    /// `drag_end`, and a die held forever blocks rolls, drags and resizes.
+    fn let_go(&mut self, player_id: &str) {
+        for die in self.dice.values_mut() {
+            if die.drag_state.as_ref().is_some_and(|drag| drag.dragger_id == player_id) {
+                die.drag_state = None;
+                die.resume_rolling();
+                self.is_simulating = true;
+            }
+        }
     }
 
     /// Remove another player immediately. The host role is checked in core so
@@ -986,6 +1086,7 @@ impl Room {
             player.connected = false;
             player.disconnected_at = Some(Instant::now());
         }
+        self.let_go(player_id);
         if self.host_id.as_deref() == Some(player_id) {
             if let Some(new_host) = self.oldest_connected_player_id() {
                 self.host_id = Some(new_host);
@@ -1068,25 +1169,46 @@ impl Room {
 
     /// Host-only: resize the shared arena to `aspect` (Shared-ADR-009).
     ///
-    /// The arena footprint becomes [`ArenaBounds::from_aspect`] (area-preserving,
+    /// The arena footprint becomes [`ArenaBounds::from_aspect_and_area`], or without an
+    /// `area` [`ArenaBounds::from_aspect`] (standard area,
     /// clamped). The walls are rebuilt in place so every existing die survives; any
     /// die now outside the new (possibly smaller) arena is moved back inside
     /// **keeping its orientation**, so a resize never re-rolls a settled face. Dice
     /// already inside do not move. If any die moved, the room is marked simulating so
     /// the moved dice re-settle and their new positions reach clients.
     ///
-    /// Returns the new [`EngineConfig`] for the caller to broadcast to all players.
+    /// Returns the new [`EngineConfig`] for the caller to broadcast to all players, or
+    /// `None` while dice are in play. Moving the walls or the dice mid-throw would
+    /// change the odds, so [`Room::physics_tick`] resizes and broadcasts once they stop.
     ///
     /// # Errors
     ///
     /// Returns `Err(RoomError::NotHost)` if `player_id` is not the host; the arena is
     /// left unchanged in that case.
-    pub fn set_arena(&mut self, player_id: &str, aspect: f32) -> Result<crate::config::EngineConfig, RoomError> {
+    pub fn set_arena(&mut self, player_id: &str, aspect: f32, area: Option<f32>) -> Result<Option<crate::config::EngineConfig>, RoomError> {
         if !self.is_host(player_id) {
             return Err(RoomError::NotHost);
         }
+        let bounds = match area {
+            Some(area) => ArenaBounds::from_aspect_and_area(aspect, area),
+            None => ArenaBounds::from_aspect(aspect),
+        };
+        self.touch();
+        if self.dice_in_play() {
+            self.waiting_arena = Some(bounds);
+            return Ok(None);
+        }
+        Ok(Some(self.resize(bounds)))
+    }
 
-        let bounds = ArenaBounds::from_aspect(aspect);
+    /// Whether any die is being thrown or dragged. A die that only settles back after a
+    /// resize or a carry has a kept result and does not count.
+    fn dice_in_play(&self) -> bool {
+        self.dice.values().any(|die| die.drag_state.is_some() || (die.is_rolling && die.kept_face.is_none()))
+    }
+
+    fn resize(&mut self, bounds: ArenaBounds) -> crate::config::EngineConfig {
+        self.waiting_arena = None;
         self.physics.rebuild_arena(bounds);
         self.bounds = bounds;
 
@@ -1095,33 +1217,77 @@ impl Room {
         // spawn fan-out inset), so a die merely resting near a wall — including when
         // that axis GREW — is left where it is. `clamp_position_within` returns its
         // input unchanged when inside, so an equality test detects a real move.
-        let mut moved_any = false;
-        for die in self.dice.values_mut() {
-            let Some(handle) = die.body_handle else { continue };
-            let clamped = clamp_position_within(die.position, &self.bounds, DRAG_WALL_MARGIN);
-            if clamped != die.position {
-                self.physics.move_body_keep_rotation(handle, clamped);
-                die.position = clamped;
-                // Re-enter the settle pipeline exactly like every other wake path
-                // (roll, escape-reset, knock): without `is_rolling` the moved die is
-                // excluded from `build_physics_snapshot` and its new position would
-                // never reach clients. The preserved orientation re-detects the same
-                // face on re-settle.
-                die.is_rolling = true;
-                die.face_value = None;
-                die.rest_start_tick = None;
-                die.settled_rotation = None;
-                moved_any = true;
+        let outside: HashSet<String> = self.dice.values()
+            .filter(|die| clamp_position_within(die.position, &self.bounds, DRAG_WALL_MARGIN) != die.position)
+            .map(|die| die.id.clone())
+            .collect();
+        // Moved dice can fall, or knock ones that stayed put. Nobody rolled, so every
+        // result on the table has to survive that.
+        let disturbed = self.is_simulating || !outside.is_empty();
+        for die in self.dice.values_mut().filter(|die| !die.is_rolling) {
+            die.kept_face = if disturbed { die.face_value } else { None };
+        }
+        self.give_own_spots(&outside);
+        crate::config::EngineConfig::for_arena(&self.bounds)
+    }
+
+    fn overlaps_resting_die(&self, id: &str) -> bool {
+        let dice = self.resting_dice();
+        let Some(die) = dice.iter().find(|die| die.id == id) else { return false };
+        dice.iter().any(|other| {
+            other.id != id && die.is_over(other) && die.min[1] < other.max[1] - 0.05 && other.min[1] < die.max[1] - 0.05
+        })
+    }
+
+    /// Every die lying still, in a stable order.
+    fn resting_dice(&self) -> Vec<RestingDie> {
+        let mut dice: Vec<RestingDie> = self.dice.values()
+            .filter(|die| die.drag_state.is_none())
+            .filter_map(|die| {
+                let handle = die.body_handle?;
+                if die.is_rolling && die.kept_face.is_none() && !self.physics.is_on_floor(handle) {
+                    return None;
+                }
+                let at = self.physics.get_position(handle)?;
+                let (min, max) = self.physics.body_box(handle)?;
+                Some(RestingDie { id: die.id.clone(), handle, at, min, max })
+            })
+            .collect();
+        dice.sort_by(|a, b| a.id.cmp(&b.id));
+        dice
+    }
+
+    /// Move resting dice to the nearest free floor inside the walls, turned exactly
+    /// as they are, so they do not land on top of each other and tumble. A small
+    /// table can be too full for that. The rest then drop onto the others, and
+    /// `kept_face` brings back their results.
+    fn give_own_spots(&mut self, moving: &HashSet<String>) {
+        if moving.is_empty() {
+            return;
+        }
+        let (mut moved, taken): (Vec<_>, Vec<_>) = self.resting_dice().into_iter().partition(|die| moving.contains(&die.id));
+        let taken: Vec<_> = taken.iter().map(|die| die.floor_at(die.at[0], die.at[2])).collect();
+        // Those nearest the new walls go first, so they move least.
+        let outside = |die: &RestingDie| (die.at[0].abs() - self.bounds.half_x).max(die.at[2].abs() - self.bounds.half_z);
+        moved.sort_by(|a, b| outside(a).total_cmp(&outside(b)));
+        let spots = find_spots(&moved, taken, &self.bounds);
+        let mut dropped = 0;
+        for (die, spot) in moved.iter().zip(spots) {
+            let position = if let Some([x, z]) = spot {
+                [x, die.at[1] - die.min[1], z]
+            } else {
+                dropped += 1;
+                generate_spawn_position(dropped - 1, &self.bounds)
+            };
+            self.physics.move_body_keep_rotation(die.handle, position);
+            if let Some(entry) = self.dice.get_mut(&die.id) {
+                entry.position = position;
+                // Without this the die is left out of `build_physics_snapshot` and
+                // clients never see it move.
+                entry.resume_rolling();
             }
         }
-        if moved_any {
-            // Wake the sim so moved dice re-settle (resolving any overlap from a
-            // shrink) and their new positions broadcast; mirrors the spawn path.
-            self.is_simulating = true;
-        }
-
-        self.touch();
-        Ok(crate::config::EngineConfig::for_arena(&self.bounds))
+        self.is_simulating = true;
     }
 
     /// Remove specific dice. Returns IDs that were actually removed.
@@ -1267,6 +1433,7 @@ impl Room {
                 drag_state: None,
                 last_snapshot_position: position,
                 settled_rotation: None,
+                kept_face: entry.rotation.map(|rotation| detect_face_value(rotation, entry.dice_type)),
             };
             spawned.push(DiceState {
                 id: entry.id.clone(),
@@ -1279,7 +1446,16 @@ impl Room {
             if let Some(player) = self.players.get_mut(owner_id) {
                 player.dice_ids.push(entry.id.clone());
             }
-            self.dice.insert(entry.id, die);
+            let carried = entry.position.is_some() && entry.rotation.is_some();
+            self.dice.insert(entry.id.clone(), die);
+            // A carried die shows a result already. If the new table is smaller, its
+            // place may be taken by one carried in before it.
+            if carried && self.overlaps_resting_die(&entry.id) {
+                self.give_own_spots(&HashSet::from([entry.id.clone()]));
+                if let (Some(state), Some(die)) = (spawned.last_mut(), self.dice.get(&entry.id)) {
+                    state.position = die.position;
+                }
+            }
         }
 
         // Newly spawned dice are falling; wake the sim loop so they drop and settle
@@ -1362,6 +1538,7 @@ impl Room {
                     die.face_value = None;
                     die.rest_start_tick = None;
                     die.settled_rotation = None;
+                    die.kept_face = None;
                 }
             }
         }
@@ -1395,6 +1572,12 @@ impl Room {
     /// `knocked_dice` is a list of `(dice_id, impact_speed)` for already-settled dice
     /// that were bumped back into motion this tick (e.g. by another player's throw).
     pub fn physics_tick(&mut self) -> PhysicsTickResult {
+        // A tick after the dice stopped, so their rolls are already complete.
+        if let Some(bounds) = self.waiting_arena.filter(|_| !self.dice_in_play()) {
+            let config = self.resize(bounds);
+            self.broadcast(&ServerMessage::ArenaChanged { config });
+        }
+
         // 0. Integrate each player's device-motion field into their own dice
         //    (before stepping physics), like drag forces (Shared-ADR-010).
         self.apply_motion_forces();
@@ -1439,7 +1622,7 @@ impl Room {
         // targeted die remains below the knock thresholds. Otherwise persistent
         // tilt degrades to one impulse per incoming sensor message.
         let any_active_die = self.dice.values().any(|d| d.is_rolling || d.drag_state.is_some());
-        self.is_simulating = any_active_die || self.has_active_motion_field(Instant::now());
+        self.is_simulating = any_active_die || self.waiting_arena.is_some() || self.has_active_motion_field(Instant::now());
 
         (snapshot, newly_settled, knocked)
     }
@@ -1671,7 +1854,14 @@ impl Room {
                             die.rest_start_tick = Some(self.tick_count);
                         }
                         Some(start) if self.tick_count - start >= rest_ticks => {
-                            let face_value = detect_face_value(rotation, dice_type);
+                            let mut face_value = detect_face_value(rotation, dice_type);
+                            let mut rotation = rotation;
+                            if let Some(kept) = die.kept_face.filter(|kept| *kept != face_value) {
+                                rotation = turn_to_face(rotation, dice_type, kept);
+                                face_value = kept;
+                                die.rotation = rotation;
+                                self.physics.set_rotation(handle, rotation);
+                            }
                             die.is_rolling = false;
                             die.face_value = Some(face_value);
                             // Baseline for the quasi-static tip check (FIX 5): the
@@ -1691,6 +1881,13 @@ impl Room {
                     let die = self.dice.get_mut(&dice_id).expect("die exists: dice_id was collected from self.dice.keys()");
                     die.rest_start_tick = None;
                 }
+            }
+        }
+
+        // Also when the last moving die was taken away instead of settling.
+        if self.dice.values().all(|die| !die.is_rolling) {
+            for die in self.dice.values_mut() {
+                die.kept_face = None;
             }
         }
 
@@ -1842,6 +2039,7 @@ impl Room {
         // Clear rolling state — dragging takes precedence
         die.is_rolling = false;
         die.face_value = None;
+        die.kept_face = None;
         die.rest_start_tick = None;
 
         self.is_simulating = true;
@@ -2039,6 +2237,7 @@ impl Room {
                 drag_state: None,
                 last_snapshot_position: position,
                 settled_rotation: None,
+                kept_face: None,
             };
             spawned.push(DiceState {
                 id: entry.id.clone(),
@@ -3064,7 +3263,7 @@ mod tests {
         room.add_player(make_player("p2", "Guest")).unwrap();
         room.host_id = Some("p1".to_string());
         let before = room.bounds;
-        assert_eq!(room.set_arena("p2", 1.0).unwrap_err(), RoomError::NotHost);
+        assert_eq!(room.set_arena("p2", 1.0, None).unwrap_err(), RoomError::NotHost);
         assert_eq!(room.bounds, before, "a non-host resize leaves the arena unchanged");
     }
 
@@ -3074,7 +3273,7 @@ mod tests {
         room.add_player(make_player("p1", "Host")).unwrap();
         room.host_id = Some("p1".to_string());
 
-        let config = room.set_arena("p1", 16.0 / 9.0).unwrap();
+        let config = room.set_arena("p1", 16.0 / 9.0, None).unwrap().unwrap();
         let expected = ArenaBounds::from_aspect(16.0 / 9.0);
         assert!((room.bounds.half_x - expected.half_x).abs() < 1e-4);
         assert!((room.bounds.half_z - expected.half_z).abs() < 1e-4);
@@ -3085,6 +3284,27 @@ mod tests {
         let portrait = ArenaBounds::from_aspect(9.0 / 16.0);
         assert!((room.bounds.half_x - portrait.half_z).abs() < 1e-3);
         assert!((room.bounds.half_z - portrait.half_x).abs() < 1e-3);
+    }
+
+    #[test]
+    fn test_set_arena_area_resizes_without_changing_shape() {
+        let mut room = Room::new("t".to_string(), ArenaBounds::default());
+        room.add_player(make_player("p1", "Host")).unwrap();
+        room.host_id = Some("p1".to_string());
+
+        let config = room.set_arena("p1", 9.0 / 16.0, Some(369.0)).unwrap().unwrap();
+        assert!((4.0 * config.arena_half_x * config.arena_half_z - 369.0).abs() < 0.01);
+        assert!((config.arena_half_x / config.arena_half_z - 9.0 / 16.0).abs() < 1e-4);
+        assert_eq!(room.bounds.half_x, config.arena_half_x);
+
+        // Every die of a full table still starts under the lid on the smallest floor.
+        for hundredths in 30..=360u16 {
+            room.set_arena("p1", f32::from(hundredths) / 100.0, Some(0.0)).unwrap();
+            for n in 0..MAX_DICE {
+                let y = generate_spawn_position(n, &room.bounds)[1];
+                assert!(y > 3.0 && y < crate::physics::CEILING_Y - 1.0, "die {n} at {y}, shape {hundredths}");
+            }
+        }
     }
 
     #[test]
@@ -3099,7 +3319,7 @@ mod tests {
         let face_before = room.dice.get("d1").unwrap().face_value;
 
         // Square arena still contains the center: the die must not move.
-        room.set_arena("p1", 1.0).unwrap();
+        room.set_arena("p1", 1.0, None).unwrap();
         let die = room.dice.get("d1").unwrap();
         assert_eq!(die.position, pos_before, "a centered die is untouched by a resize");
         assert_eq!(die.face_value, face_before, "face unchanged");
@@ -3122,7 +3342,7 @@ mod tests {
         let rot_before = room.dice.get("d1").unwrap().rotation;
 
         // Shrink to portrait: far_x is now well outside the new arena.
-        room.set_arena("p1", 9.0 / 16.0).unwrap();
+        room.set_arena("p1", 9.0 / 16.0, None).unwrap();
         {
             let die = room.dice.get("d1").unwrap();
             assert!(
@@ -3142,6 +3362,189 @@ mod tests {
         let dot = r[0] * rot_before[0] + r[1] * rot_before[1] + r[2] * rot_before[2] + r[3] * rot_before[3];
         assert!(dot.abs() > 0.999, "orientation preserved across the resize move");
         assert_eq!(die.face_value, face_before, "same face after re-settling (no re-roll)");
+    }
+
+    /// Tick until nothing is rolling, then read every face.
+    fn settled_faces(room: &mut Room) -> std::collections::BTreeMap<String, Option<u32>> {
+        for _ in 0..1500 {
+            room.physics_tick();
+            if room.dice.values().all(|die| !die.is_rolling) {
+                break;
+            }
+        }
+        room.dice.values().map(|die| (die.id.clone(), die.face_value)).collect()
+    }
+
+    #[test]
+    fn test_shrinking_keeps_every_result_when_dice_share_a_wall() {
+        let mut room = Room::new("t".to_string(), ArenaBounds::from_aspect_and_area(16.0 / 9.0, 368.64));
+        room.add_player(make_player("p1", "Host")).unwrap();
+        room.host_id = Some("p1".to_string());
+        let row = (0..7u8).map(|i| carried_request(&format!("d{i}"), [11.1 - f32::from(6 - i) * 1.15, 0.55, 0.0], Some([0.0, 0.0, 0.0, 1.0])));
+        room.spawn_dice_with_physics("p1", row).unwrap();
+        let before = settled_faces(&mut room);
+
+        room.set_arena("p1", 16.0 / 9.0, Some(92.16)).unwrap();
+        assert_eq!(settled_faces(&mut room), before);
+        for die in room.dice.values() {
+            assert!(die.position[0].abs() < room.bounds.half_x && die.position[2].abs() < room.bounds.half_z);
+        }
+    }
+
+    #[test]
+    fn test_shrinking_a_full_table_keeps_every_result() {
+        // Thirty mixed dice do not fit side by side on the smallest table, so some have
+        // to tumble. A second resize arrives while they still are.
+        const KINDS: [DiceType; 7] = [DiceType::D4, DiceType::D6, DiceType::D8, DiceType::D10, DiceType::D10Tens, DiceType::D12, DiceType::D20];
+        let aspect = 0.42;
+        let mut room = Room::new("t".to_string(), ArenaBounds::from_aspect_and_area(aspect, 368.64));
+        room.add_player(make_player("p1", "Host")).unwrap();
+        room.host_id = Some("p1".to_string());
+        room.spawn_dice_with_physics("p1", (0..MAX_DICE).map(|i| (format!("d{i}"), KINDS[i % KINDS.len()]))).unwrap();
+        let before = settled_faces(&mut room);
+
+        room.set_arena("p1", aspect, Some(144.0)).unwrap();
+        for _ in 0..5 {
+            room.physics_tick();
+        }
+        room.set_arena("p1", aspect, Some(0.0)).unwrap();
+        assert_eq!(settled_faces(&mut room), before);
+        for die in room.dice.values() {
+            assert_eq!(die.face_value, Some(detect_face_value(die.rotation, die.dice_type)), "the die shows the result it reports");
+            assert!(die.kept_face.is_none(), "the next throw is free");
+        }
+    }
+
+    #[test]
+    fn test_resizing_mid_roll_waits_for_the_dice() {
+        let mut room = Room::new("t".to_string(), ArenaBounds::from_aspect_and_area(16.0 / 9.0, 368.64));
+        room.add_player(make_player("p1", "Host")).unwrap();
+        room.host_id = Some("p1".to_string());
+        room.spawn_dice_with_physics("p1", (0..12).map(|i| (format!("d{i}"), DiceType::D6))).unwrap();
+        settled_faces(&mut room);
+        let huge = room.bounds;
+
+        room.roll_player_dice("p1", None).unwrap();
+        assert!(room.set_arena("p1", 1.0, Some(144.0)).unwrap().is_none());
+        // The last choice wins.
+        assert!(room.set_arena("p1", 16.0 / 9.0, Some(92.16)).unwrap().is_none());
+        let mut thrown = Vec::new();
+        for _ in 0..1500 {
+            room.physics_tick();
+            thrown.extend(room.take_completed_rolls());
+            if !thrown.is_empty() {
+                break;
+            }
+            assert_eq!(room.bounds, huge, "the walls stay put during the throw");
+        }
+        assert!(room.is_simulating, "one more tick applies the new table");
+        let after = settled_faces(&mut room);
+        assert_eq!(room.bounds, ArenaBounds::from_aspect_and_area(16.0 / 9.0, 92.16));
+        for result in &thrown[0].results {
+            assert_eq!(after[&result.dice_id], Some(result.face_value));
+        }
+        assert!(room.set_arena("p1", 1.0, None).unwrap().is_some(), "a still table resizes at once");
+    }
+
+    #[test]
+    fn test_losing_connection_mid_drag_lets_go_of_the_die() {
+        for leaves in [false, true] {
+            let mut room = Room::new("t".to_string(), ArenaBounds::from_aspect_and_area(16.0 / 9.0, 368.64));
+            room.add_player(make_player("p1", "Host")).unwrap();
+            room.add_player(make_player("p2", "Guest")).unwrap();
+            room.host_id = Some("p1".to_string());
+            room.spawn_dice_with_physics("p1", vec![("held".to_string(), DiceType::D6)]).unwrap();
+            settled_faces(&mut room);
+            // The guest is the roller, so they may hold the host's die.
+            set_roller(&mut room, Some("p2"));
+            room.start_drag("p2", "held", [0.0; 3], [10.0, 3.0, 0.0]).unwrap();
+            assert!(room.set_arena("p1", 1.0, Some(144.0)).unwrap().is_none());
+
+            if leaves {
+                room.remove_player("p2");
+            } else {
+                room.mark_disconnected("p2");
+            }
+            assert!(settled_faces(&mut room)["held"].is_some());
+            for _ in 0..600 {
+                room.physics_tick();
+            }
+            assert!((room.bounds.half_x - 6.0).abs() < 1e-3, "the waiting table was applied");
+            assert!(!room.is_simulating);
+            room.start_drag("p1", "held", [0.0; 3], [0.0, 3.0, 0.0]).unwrap();
+        }
+    }
+
+    #[test]
+    fn test_resizing_on_a_tilted_phone_keeps_every_result() {
+        let mut room = Room::new("t".to_string(), ArenaBounds::from_aspect_and_area(16.0 / 9.0, 368.64));
+        room.add_player(make_player("p1", "Host")).unwrap();
+        room.host_id = Some("p1".to_string());
+        set_motion_control(&mut room, MotionControl::OwnDice);
+        room.spawn_dice_with_physics("p1", (0..MAX_DICE).map(|i| (format!("d{i}"), DiceType::D20))).unwrap();
+        let before = settled_faces(&mut room);
+        room.set_motion_field("p1", [8.8, 0.16, 0.0]).unwrap();
+        room.physics_tick();
+        room.set_arena("p1", 9.0 / 16.0, Some(92.16)).unwrap().expect("a lean is not a throw");
+        for _ in 0..60 {
+            room.set_motion_field("p1", [8.8, 0.16, 0.0]).unwrap();
+            room.physics_tick();
+        }
+        room.set_motion_field("p1", [0.0, 0.0, 0.0]).unwrap();
+        assert_eq!(settled_faces(&mut room), before);
+    }
+
+    #[test]
+    fn test_kept_results_end_when_the_table_is_still_or_shaken() {
+        let resized = || {
+            let mut room = Room::new("t".to_string(), ArenaBounds::from_aspect_and_area(16.0 / 9.0, 368.64));
+            room.add_player(make_player("p1", "Host")).unwrap();
+            room.host_id = Some("p1".to_string());
+            set_motion_control(&mut room, MotionControl::OwnDice);
+            for (id, x) in [("near", 0.0), ("far", 10.0)] {
+                room.spawn_dice_with_physics("p1", vec![carried_request(id, [x, 0.6, 0.0], Some([0.0, 0.0, 0.0, 1.0]))]).unwrap();
+            }
+            settled_faces(&mut room);
+            room.set_arena("p1", 16.0 / 9.0, Some(92.16)).unwrap();
+            assert_eq!(room.dice["near"].kept_face, Some(6));
+            room
+        };
+        let mut removed = resized();
+        removed.remove_dice("p1", &["far".to_string()]);
+        removed.physics_tick();
+        assert_eq!(removed.dice["near"].kept_face, None);
+
+        let mut shaken = resized();
+        shaken.set_motion_field_with_angular("p1", [70.0, 380.0, 0.0], [0.0, 0.0, 450.0]).unwrap();
+        shaken.physics_tick();
+        assert!(shaken.dice.values().all(|die| die.kept_face.is_none()));
+    }
+
+    #[test]
+    fn test_carried_die_is_never_put_on_top_of_the_lid() {
+        for y in [10.5, 99.0] {
+            let mut room = Room::new("t".to_string(), ArenaBounds::default());
+            room.add_player(make_player("p1", "Host")).unwrap();
+            room.spawn_dice_with_physics("p1", vec![carried_request("d1", [0.0, y, 0.0], Some([0.0, 0.0, 0.0, 1.0]))]).unwrap();
+            settled_faces(&mut room);
+            assert!(room.dice["d1"].position[1] < 1.0, "ended at {}", room.dice["d1"].position[1]);
+        }
+    }
+
+    #[test]
+    fn test_carried_dice_squeezed_together_keep_their_results() {
+        let mut room = Room::new("t".to_string(), ArenaBounds::from_aspect_and_area(1.0, 0.0));
+        room.add_player(make_player("p1", "Host")).unwrap();
+        let faces = [[0.0, 0.0, 0.0, 1.0], [std::f32::consts::FRAC_1_SQRT_2, 0.0, 0.0, std::f32::consts::FRAC_1_SQRT_2]];
+        for i in 0..8u8 {
+            let spawned = room.spawn_dice_with_physics("p1", vec![carried_request(&format!("d{i}"), [9.0, 0.55, 0.2 * f32::from(i)], Some(faces[usize::from(i % 2)]))]).unwrap();
+            assert_eq!(spawned[0].position, room.dice[&spawned[0].id].position);
+        }
+        let settled = settled_faces(&mut room);
+        for i in 0..8 {
+            assert_eq!(settled[&format!("d{i}")], settled[&format!("d{}", i % 2)], "d{i}");
+        }
+        assert_ne!(settled["d0"], settled["d1"]);
     }
 
     #[test]
@@ -3167,7 +3570,7 @@ mod tests {
         room.dice.get_mut("d1").unwrap().position = resting;
 
         // Re-apply the SAME square shape: a valid near-wall die must not move.
-        room.set_arena("p1", 1.0).unwrap();
+        room.set_arena("p1", 1.0, None).unwrap();
         let die = room.dice.get("d1").unwrap();
         assert_eq!(die.position, resting, "a valid near-wall die is not yanked by a resize");
         assert!(!die.is_rolling, "an untouched die is not woken");

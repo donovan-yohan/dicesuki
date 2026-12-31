@@ -1,7 +1,7 @@
 import { motion } from 'framer-motion'
+import { X } from 'lucide-react'
 import { memo, useCallback, useEffect, useId, useRef, useState } from 'react'
 import { shouldReduceMotion } from '../../animations/ui-transitions'
-import { useTheme } from '../../contexts/ThemeContext'
 import type { DiceShape } from '../../types/diceShape'
 import type { RenderDeviceTier } from '../../lib/renderLod'
 import { isPaymentsEnabled } from '../../lib/paymentsConfig'
@@ -64,8 +64,6 @@ export const ShopPanel = memo(function ShopPanel({
   const bannersPanelId = useId()
   const shopPanelId = useId()
   onCloseRef.current = onClose
-  const { currentTheme } = useTheme()
-  const { colors, effects, spacing, typography } = currentTheme.tokens
   const affordable = Math.floor(promotionalStars / STARS_PER_STANDARD_ROLL)
   const maximumConvertible = Math.min(
     affordable,
@@ -195,54 +193,35 @@ export const ShopPanel = memo(function ShopPanel({
         aria-modal="true"
         aria-labelledby="shop-title"
         tabIndex={-1}
-        className="fixed inset-0 z-50 flex h-[100dvh] flex-col overflow-hidden"
-        style={{
-          color: colors.text.primary,
-          backgroundColor: colors.background,
-        }}
+        className="theme-panel fixed inset-0 z-50 flex h-[100dvh] flex-col overflow-hidden bg-theme-bg text-theme-text"
         // No `exit`: the panel is unmounted by its own `isOpen` guard, so there
         // is no AnimatePresence that could ever play one.
         initial={{ y: reduceMotion ? 0 : '100%', opacity: reduceMotion ? 1 : 0 }}
         animate={{ y: 0, opacity: 1 }}
         transition={{ duration: reduceMotion ? 0 : 0.3, ease: [0.4, 0, 0.2, 1] }}
       >
-        <header
-          className="shrink-0 border-b px-4 pt-2"
-          style={{
-            borderColor: colors.text.muted,
-            backgroundColor: colors.surface,
-          }}
-        >
-          <div className="flex min-h-11 items-center justify-between gap-3">
-            <h1
-              id="shop-title"
-              style={{
-                color: colors.accent,
-                fontSize: typography.fontSize.xl,
-                fontWeight: typography.fontWeight.bold,
-              }}
-            >
-              Shop
-            </h1>
+        {/* A sideways phone fits the title, tabs and close button on one row. */}
+        <header className="shrink-0 border-b bg-theme-surface px-4 pt-2 short:flex short:flex-wrap short:items-center short:gap-x-4">
+          <div className="flex min-h-11 items-center justify-between gap-3 short:contents">
+            <h1 id="shop-title" className="ds-title">Shop</h1>
             <button
               type="button"
-              className="min-h-11 min-w-11 text-xl"
+              className="ds-button ds-quiet short:order-1"
               onClick={onClose}
               aria-label="Close Shop"
             >
-              ×
+              <X />
             </button>
           </div>
-          <nav role="tablist" aria-label="Shop sections" className="grid grid-cols-2 gap-2">
+          <nav role="tablist" aria-label="Shop sections" className="grid grid-cols-2 gap-2 short:flex-1">
             <button
               id={bannersTabId}
               type="button"
               role="tab"
               aria-selected={activeTab === 'banners'}
               aria-controls={bannersPanelId}
-              className="min-h-11 border-b-2 font-bold"
+              className={`min-h-11 border-b-2 font-bold ${activeTab === 'banners' ? 'border-theme-accent' : 'border-transparent'}`}
               onClick={() => setActiveTab('banners')}
-              style={{ borderColor: activeTab === 'banners' ? colors.accent : 'transparent' }}
             >
               Banners
             </button>
@@ -252,16 +231,15 @@ export const ShopPanel = memo(function ShopPanel({
               role="tab"
               aria-selected={activeTab === 'shop'}
               aria-controls={shopPanelId}
-              className="min-h-11 border-b-2 font-bold"
+              className={`min-h-11 border-b-2 font-bold ${activeTab === 'shop' ? 'border-theme-accent' : 'border-transparent'}`}
               onClick={() => setActiveTab('shop')}
-              style={{ borderColor: activeTab === 'shop' ? colors.accent : 'transparent' }}
             >
               Wallet &amp; bundles
             </button>
           </nav>
           {/* The wallet block is account data — auth-gated, shell is not. */}
           {signedIn && (
-            <div className="pb-3 pt-2">
+            <div className="pb-3 pt-2 short:order-2 short:w-full">
               <WalletBalanceSummary
                 stars={promotionalStars + paidStars}
                 dust={dust}
@@ -291,127 +269,42 @@ export const ShopPanel = memo(function ShopPanel({
             id={shopPanelId}
             role="tabpanel"
             aria-labelledby={shopTabId}
-            className="min-h-0 flex-1 overflow-y-auto px-4 py-5"
-            style={{
-              display: 'flex',
-              flexDirection: 'column',
-              gap: `calc(${spacing.unit} * 5)`,
-              paddingBottom: `calc(${spacing.unit} * 20)`,
-              color: colors.text.primary,
-            }}
+            className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-4 pb-20 pt-5"
           >
         {!signedIn ? (
-          <section
-            aria-labelledby="conversion-heading"
-            style={{
-              display: 'flex',
-              flexDirection: 'column',
-              gap: `calc(${spacing.unit} * 3)`,
-              padding: `calc(${spacing.unit} * 4)`,
-              borderRadius: effects.borderRadius.lg,
-              backgroundColor: colors.surface,
-              border: `1px solid ${colors.text.muted}`,
-              boxShadow: effects.shadows.sm,
-            }}
-          >
-            <h3
-              id="conversion-heading"
-              style={{
-                color: colors.text.primary,
-                fontSize: typography.fontSize.lg,
-                fontWeight: typography.fontWeight.bold,
-              }}
-            >
-              Stars → standard rolls
-            </h3>
-            <p style={{ color: colors.text.secondary, fontSize: typography.fontSize.sm }}>
+          <section aria-labelledby="conversion-heading" className="ds-panel flex flex-col gap-3 p-4">
+            <h3 id="conversion-heading" className="text-lg font-bold">Stars → standard rolls</h3>
+            <p className="text-sm text-theme-text-secondary">
               Sign in to hold Stars, convert them into standard rolls, and keep
               everything you pull.
             </p>
-            <button
-              type="button"
-              className="min-h-11 rounded-md px-4 font-bold"
-              style={{
-                border: `1px solid ${colors.accent}`,
-                backgroundColor: colors.accent,
-                color: colors.onAccent,
-              }}
-              onClick={() => void signIn()}
-            >
+            <button type="button" className="ds-button ds-primary" onClick={() => void signIn()}>
               Sign in with Discord
             </button>
           </section>
         ) : (
-        <section
-          aria-labelledby="conversion-heading"
-          style={{
-            display: 'flex',
-            flexDirection: 'column',
-            gap: `calc(${spacing.unit} * 3)`,
-            padding: `calc(${spacing.unit} * 4)`,
-            borderRadius: effects.borderRadius.lg,
-            backgroundColor: colors.surface,
-            border: `1px solid ${colors.text.muted}`,
-            boxShadow: effects.shadows.sm,
-          }}
-        >
+        <section aria-labelledby="conversion-heading" className="ds-panel flex flex-col gap-3 p-4">
           <div>
-            <h3
-              id="conversion-heading"
-              style={{
-                color: colors.text.primary,
-                fontSize: typography.fontSize.lg,
-                fontWeight: typography.fontWeight.bold,
-              }}
-            >
-              Stars → standard rolls
-            </h3>
-            <p
-              style={{
-                marginTop: spacing.unit,
-                color: colors.text.secondary,
-                fontSize: typography.fontSize.sm,
-              }}
-            >
+            <h3 id="conversion-heading" className="text-lg font-bold">Stars → standard rolls</h3>
+            <p className="mt-1 text-sm text-theme-text-secondary">
               {STARS_PER_STANDARD_ROLL} Stars = 1 standard roll
             </p>
-            <p
-              style={{
-                marginTop: spacing.unit,
-                color: colors.text.muted,
-                fontSize: typography.fontSize.xs,
-              }}
-            >
+            <p className="mt-1 text-xs text-theme-text-muted">
               {promotionalStars.toLocaleString()} promotional Stars available · up to {maximumConvertible.toLocaleString()} rolls
             </p>
           </div>
 
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: `calc(${spacing.unit} * 2)`,
-            }}
-          >
+          <div className="flex items-center gap-2">
             <button
               type="button"
               aria-label="Decrease roll quantity"
               onClick={() => changeQuantity(-1)}
               disabled={pending || quantity <= 1}
-              style={stepperButtonStyle(currentTheme, pending || quantity <= 1)}
+              className="ds-button"
             >
               −
             </button>
-            <output
-              aria-label="Roll quantity"
-              style={{
-                minWidth: `calc(${spacing.unit} * 12)`,
-                textAlign: 'center',
-                color: colors.text.primary,
-                fontSize: typography.fontSize.lg,
-                fontWeight: typography.fontWeight.bold,
-              }}
-            >
+            <output aria-label="Roll quantity" className="min-w-12 text-center text-lg font-bold">
               {quantity}
             </output>
             <button
@@ -423,12 +316,7 @@ export const ShopPanel = memo(function ShopPanel({
                 maximumConvertible < 1 ||
                 quantity >= maximumConvertible
               }
-              style={stepperButtonStyle(
-                currentTheme,
-                pending ||
-                  maximumConvertible < 1 ||
-                  quantity >= maximumConvertible,
-              )}
+              className="ds-button"
             >
               +
             </button>
@@ -443,16 +331,7 @@ export const ShopPanel = memo(function ShopPanel({
               maximumConvertible < 1 ||
               quantity > maximumConvertible
             }
-            style={{
-              padding: `calc(${spacing.unit} * 3) calc(${spacing.unit} * 4)`,
-              borderRadius: effects.borderRadius.md,
-              border: `1px solid ${pending || maximumConvertible < 1 ? colors.text.muted : colors.accent}`,
-              backgroundColor: pending || maximumConvertible < 1 ? colors.background : colors.accent,
-              color: pending || maximumConvertible < 1 ? colors.text.muted : colors.onAccent,
-              fontSize: typography.fontSize.sm,
-              fontWeight: typography.fontWeight.semibold,
-              cursor: pending || maximumConvertible < 1 ? 'not-allowed' : 'pointer',
-            }}
+            className="ds-button ds-primary"
           >
             {pending
               ? 'Converting…'
@@ -463,11 +342,7 @@ export const ShopPanel = memo(function ShopPanel({
             <p
               role={notice.kind === 'error' ? 'alert' : 'status'}
               aria-live={notice.kind === 'success' ? 'polite' : undefined}
-              style={{
-                color: notice.kind === 'error' ? colors.accent : colors.text.secondary,
-                fontSize: typography.fontSize.sm,
-                fontWeight: typography.fontWeight.medium,
-              }}
+              className={`text-sm font-medium ${notice.kind === 'error' ? 'text-theme-error' : 'text-theme-text-secondary'}`}
             >
               {notice.message}
             </p>
@@ -484,76 +359,23 @@ export const ShopPanel = memo(function ShopPanel({
         />
 
         {!paymentsEnabled && (
-          <section
-            aria-labelledby="bundle-heading"
-            style={{
-              display: 'flex',
-              flexDirection: 'column',
-              gap: `calc(${spacing.unit} * 3)`,
-            }}
-          >
+          <section aria-labelledby="bundle-heading" className="flex flex-col gap-3">
             <div>
-              <h3
-                id="bundle-heading"
-                style={{
-                  color: colors.text.primary,
-                  fontSize: typography.fontSize.lg,
-                  fontWeight: typography.fontWeight.bold,
-                }}
-              >
-                Star bundles
-              </h3>
-              <p
-                style={{
-                  marginTop: spacing.unit,
-                  color: colors.text.muted,
-                  fontSize: typography.fontSize.sm,
-                }}
-              >
-                Coming soon
-              </p>
+              <h3 id="bundle-heading" className="text-lg font-bold">Star bundles</h3>
+              <p className="mt-1 text-sm text-theme-text-muted">Coming soon</p>
             </div>
-            <div
-              style={{
-                display: 'grid',
-                gridTemplateColumns: `repeat(auto-fit, minmax(calc(${spacing.unit} * 32), 1fr))`,
-                gap: `calc(${spacing.unit} * 3)`,
-              }}
-            >
+            <div className="grid grid-cols-[repeat(auto-fit,minmax(8rem,1fr))] gap-3">
               {STAR_BUNDLE_PREVIEWS.map(bundle => (
                 <button
                   key={bundle.sku}
                   type="button"
                   disabled
                   aria-label={`${bundle.name}: ${bundle.stars} Stars for $${bundle.priceUsd}, coming soon`}
-                  style={{
-                    display: 'flex',
-                    flexDirection: 'column',
-                    alignItems: 'flex-start',
-                    gap: spacing.unit,
-                    padding: `calc(${spacing.unit} * 3)`,
-                    borderRadius: effects.borderRadius.md,
-                    backgroundColor: colors.surface,
-                    border: `1px solid ${colors.text.muted}`,
-                    color: colors.text.muted,
-                    cursor: 'not-allowed',
-                  }}
+                  className="ds-button flex-col items-start gap-1 p-3 text-left"
                 >
-                  <strong
-                    style={{
-                      color: colors.text.secondary,
-                      fontSize: typography.fontSize.sm,
-                      fontWeight: typography.fontWeight.semibold,
-                    }}
-                  >
-                    {bundle.name}
-                  </strong>
-                  <span style={{ fontSize: typography.fontSize.sm }}>
-                    {bundle.stars.toLocaleString()} Stars
-                  </span>
-                  <span style={{ fontSize: typography.fontSize.xs }}>
-                    ${bundle.priceUsd} · coming soon
-                  </span>
+                  <strong className="text-sm">{bundle.name}</strong>
+                  <span className="text-sm">{bundle.stars.toLocaleString()} Stars</span>
+                  <span className="text-xs">${bundle.priceUsd} · coming soon</span>
                 </button>
               ))}
             </div>
@@ -580,24 +402,6 @@ function conversionErrorCopy(error: unknown): string {
     default:
       return 'Conversion failed. Please try again.'
   }
-}
-
-function stepperButtonStyle(
-  theme: ReturnType<typeof useTheme>['currentTheme'],
-  disabled: boolean,
-) {
-  const { colors, effects, spacing, typography } = theme.tokens
-  return {
-    width: `calc(${spacing.unit} * 10)`,
-    height: `calc(${spacing.unit} * 10)`,
-    borderRadius: effects.borderRadius.full,
-    border: `1px solid ${colors.text.muted}`,
-    backgroundColor: colors.background,
-    color: disabled ? colors.text.muted : colors.text.primary,
-    fontSize: typography.fontSize.lg,
-    fontWeight: typography.fontWeight.bold,
-    cursor: disabled ? 'not-allowed' : 'pointer',
-  } as const
 }
 
 export default ShopPanel

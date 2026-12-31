@@ -13,6 +13,12 @@ single source (see [Shared-ADR-007](docs/adrs/shared)):
 Both modes flow through the identical room protocol; they differ only in player count and where
 the room runs, never in code path.
 
+## Playing together
+
+The app opens on your own table, ready to roll. To play with others, tap **Rooms** at the top and choose **Create**. Enter a display name and leave the room **Unlisted** to keep it out of public browsing. Share the link or code from the invite sheet. Friends can follow the link, or tap **Rooms** and paste the code or link. Room codes are case-sensitive. In a room, the same button shows the code. Tap it to see who's connected or to leave.
+
+On a phone, **Shake** turns tilt and shake controls on or off. Tap the result to change dice, group terms or add a bonus. **Saved** opens your roll library. See [Editing a roll](docs/guides/saved-rolls.md#editing-a-roll) for a worked example. Rooms share the dice and faces; your saved formula and its bonuses stay private.
+
 ## Quick Start
 
 ```bash
@@ -36,9 +42,14 @@ npm run build:wasm-room
 | `npm test` | Run unit tests (Vitest) |
 | `npm run build` | Production build |
 | `npm run dev` | Start dev server |
+| `npm run test:e2e:calculator` | Check score editing, saved sets, history and a fresh roll after reload in Chrome |
+| `npm run test:e2e:rooms` | Check room codes, invite links and public discovery with two browsers and a running local server |
+| `npm run test:e2e:shake` | Check that Shake decides whether moving the phone moves the dice, using Chrome's simulated motion sensor |
 | `~/.cargo/bin/cargo test` | Run server tests (from `server/`) |
 
 > `cargo` is not on `PATH` in this environment — use `~/.cargo/bin/cargo` for server commands.
+
+These phone suites use installed Chrome for WebGL. Start the Rust server with `npm run dev:server` before running `npm run test:e2e:rooms` in another terminal. If you already have a local server on a different port, use `PLAYWRIGHT_ROOM_PORT=8081 npm run test:e2e:rooms` with that port instead. The room tests block off-machine connections. The calculator and Shake tests use the bundled WASM room and need no server.
 
 ## Woodland Scene Experiment
 

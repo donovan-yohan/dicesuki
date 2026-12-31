@@ -1,7 +1,8 @@
 import { dungeonCastleTheme, neonCyberCityTheme, type Theme } from './tokens'
-import { withWorldSkin } from './worldSkins'
+import { withCosmetic } from './cosmetics'
+import cosmetics from './worldCosmetics.json'
 
-export const cyberpunkCutlineTheme: Theme = withWorldSkin({
+export const cyberpunkCutlineTheme: Theme = withCosmetic({
   ...neonCyberCityTheme,
   id: 'cyberpunk-cutline',
   name: 'Cyberpunk · Cutline',
@@ -18,9 +19,9 @@ export const cyberpunkCutlineTheme: Theme = withWorldSkin({
       directional: { color: '#b0c8e4', intensity: 0.2, position: [-4, 10, 3] },
     },
   },
-}, 'cyberpunk')
+}, cosmetics.cyberpunk)
 
-export const monsterDungeonTheme: Theme = withWorldSkin({
+export const monsterDungeonTheme: Theme = withCosmetic({
   ...dungeonCastleTheme,
   id: 'monster-dungeon',
   name: 'Monster Dungeon',
@@ -38,4 +39,4 @@ export const monsterDungeonTheme: Theme = withWorldSkin({
       directional: { color: '#ffe1b5', intensity: 0.24, position: [-4, 10, -6] },
     },
   },
-}, 'monster-dungeon')
+}, cosmetics['monster-dungeon'])

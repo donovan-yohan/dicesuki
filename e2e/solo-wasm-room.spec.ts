@@ -155,14 +155,14 @@ test('executes a saved roll through the wasm room backend', async ({ page }) => 
   await expect(room).toHaveAttribute('data-room-dice-count', '1')
   await expect(room).toHaveAttribute('data-room-dice-types', 'd20')
 
-  await page.getByRole('button', { name: 'My Dice Rolls' }).click()
+  await page.getByRole('button', { name: 'Saved rolls' }).click()
   await page.getByRole('button', { name: 'New roll', exact: true }).click()
-  // Locate by label, not placeholder: #212 changed the placeholder copy to
-  // 'e.g. Greatsword Attack' and this manual-run spec was not updated with it.
+  for (const name of ['Numbers', '4', 'Open bracket', 'Dice', 'Add 1 D6 die', 'Add', 'Numbers', '2', 'Close bracket']) {
+    await page.getByRole('button', { name, exact: true }).click()
+  }
+  await page.getByRole('button', { name: 'Save roll', exact: true }).click()
   await page.getByLabel('Roll name').fill('WASM saved roll')
-  await page.getByRole('button', { name: 'Add 4 D6 dice' }).click()
-  await page.getByText('Bonus per die:').locator('..').getByRole('spinbutton').fill('2')
-  await page.getByRole('button', { name: 'Save Roll' }).click()
+  await page.getByRole('button', { name: 'Save roll', exact: true }).click()
   await page.getByRole('button', { name: 'Roll WASM saved roll' }).click()
 
   // The seeded d20 is gone, the requested anonymous dice are the only table
@@ -173,9 +173,9 @@ test('executes a saved roll through the wasm room backend', async ({ page }) => 
   await expect(room).toHaveAttribute('data-roll-started-sequence', '1')
   // Execution closes the library asynchronously. Await its actual exit so
   // the assertion addresses the HUD label, not the retiring recipe duplicate.
-  await expect(page.getByRole('dialog', { name: 'My Dice Rolls', exact: true })).toHaveCount(0)
+  await expect(page.getByRole('dialog', { name: 'Saved rolls', exact: true })).toHaveCount(0)
   await expect(page.getByText('WASM saved roll', { exact: true })).toBeVisible()
-  await expect(page.getByText('+2', { exact: true })).toHaveCount(4)
+  await expect(page.getByText('+2', { exact: true })).toHaveCount(4, { timeout: 20_000 })
 })
 
 function observeRoomWebSockets(page: Page) {

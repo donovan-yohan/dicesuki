@@ -1,5 +1,6 @@
 import { Environment } from '@react-three/drei'
 import { Canvas } from '@react-three/fiber'
+import { Star, X } from 'lucide-react'
 import { Suspense, useEffect, useMemo, useState } from 'react'
 import { useGltfDiceLoader } from '../../hooks/useGltfDiceLoader'
 import { useEnvironmentTheme } from '../../hooks/useEnvironmentTheme'
@@ -21,6 +22,7 @@ import {
 } from '../../lib/renderLod'
 import { HERO_ENVIRONMENT_MAP_URL } from '../../config/environmentMaps'
 import { SceneAssetErrorBoundary } from '../SceneAssetErrorBoundary'
+import { RarityLabel } from '../icons/RarityLabel'
 import { useInventoryStore } from '../../store/useInventoryStore'
 import type { InventoryDie } from '../../types/inventory'
 import type { Theme } from '../../themes/tokens'
@@ -82,10 +84,7 @@ export function HeroDieInspector({ die, theme, onClose, onSpawn }: HeroDieInspec
   }
 
   return (
-    <div
-      className="fixed inset-0 z-[70] flex items-center justify-center bg-theme-bg/70 p-3"
-      {...backdropProps}
-    >
+    <div className="ds-scrim fixed inset-0 z-[70] flex items-center justify-center p-3" {...backdropProps}>
       <div
         ref={dialogRef}
         role="dialog"
@@ -93,164 +92,71 @@ export function HeroDieInspector({ die, theme, onClose, onSpawn }: HeroDieInspec
         aria-label={`${die.name} inspector`}
         tabIndex={-1}
         data-testid="hero-die-inspector"
-        className="theme-panel grid max-h-[92vh] w-full max-w-5xl gap-4 overflow-y-auto rounded-lg p-4 md:grid-cols-[minmax(280px,0.9fr)_minmax(320px,1fr)] md:p-5"
-        style={{
-          backgroundColor: theme.tokens.colors.surface,
-          color: theme.tokens.colors.text.primary,
-          border: `1px solid ${rarityColor}`,
-          boxShadow: '0 24px 80px rgba(0, 0, 0, 0.5)',
-        }}
+        className="theme-panel ds-panel max-h-[92vh] w-full max-w-5xl overflow-y-auto p-4 md:p-5"
+        style={{ borderColor: rarityColor }}
         onClick={(event) => event.stopPropagation()}
         onKeyDown={onKeyDown}
       >
-        <HeroDieStage die={die} theme={theme} heroLod={heroLod} />
+        <header className="mb-4 flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <h3 className="ds-title [overflow-wrap:anywhere]">{die.name}</h3>
+            <p className="mt-1 flex flex-wrap items-center gap-2 text-sm text-theme-text-secondary">
+              <RarityLabel rarity={die.rarity} color={rarityColor} />
+              {die.type.toUpperCase()} · {die.setId}
+            </p>
+          </div>
+          <button type="button" onClick={onClose} className="ds-button ds-quiet p-2" aria-label="Close die inspector">
+            <X />
+          </button>
+        </header>
 
-        <div className="space-y-4">
-          <div className="flex items-start justify-between gap-3">
-            <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-2">
-                <h3 className="truncate text-2xl font-bold">{die.name}</h3>
-                <span
-                  className="rounded px-2 py-1 text-xs font-bold capitalize"
-                  style={{
-                    backgroundColor: 'var(--ui-control-08)',
-                    color: rarityColor,
-                  }}
-                >
-                  {die.rarity}
-                </span>
-              </div>
-              <p className="mt-1 text-sm" style={{ color: theme.tokens.colors.text.secondary }}>
-                {die.type.toUpperCase()} · {die.setId}
-              </p>
+        {/* The grid sits inside the scroller: as the scroller itself, its rows shrank to fit and the die covered the rest. */}
+        <div className="grid gap-4 md:grid-cols-[minmax(280px,0.9fr)_minmax(320px,1fr)]">
+          <HeroDieStage die={die} theme={theme} heroLod={heroLod} />
+
+          <div className="space-y-4">
+            <dl className="grid grid-cols-2 gap-3 text-sm">
+              <DetailStat label="Rolls" value={die.stats.timesRolled.toString()} />
+              <DetailStat label="Highest" value={die.stats.highestRoll?.toString() ?? '-'} />
+              <DetailStat label="Source" value={die.source.replace(/_/g, ' ')} />
+              <DetailStat label="LOD" value={heroLod.fidelity} />
+            </dl>
+
+            <div className="grid gap-3">
+              <label>
+                <span className="ds-label">Name</span>
+                <input type="text" className="ds-field" value={name} onChange={(event) => setName(event.target.value)} />
+              </label>
+              <label>
+                <span className="ds-label">Tags</span>
+                <input type="text" className="ds-field" value={tagsText} placeholder="combat, lucky, fire"
+                  onChange={(event) => setTagsText(event.target.value)} />
+              </label>
+              <label>
+                <span className="ds-label">Notes</span>
+                <textarea className="ds-field resize-none" rows={3} value={description}
+                  onChange={(event) => setDescription(event.target.value)} />
+              </label>
             </div>
-            <button
-              type="button"
-              onClick={onClose}
-              className="h-9 w-9 shrink-0 rounded-full text-lg"
-              style={{
-                backgroundColor: 'var(--ui-control-08)',
-                color: theme.tokens.colors.text.secondary,
-              }}
-              aria-label="Close die inspector"
-            >
-              x
-            </button>
-          </div>
 
-          <div className="grid grid-cols-2 gap-3 text-sm">
-            <DetailStat label="Rolls" value={die.stats.timesRolled.toString()} theme={theme} />
-            <DetailStat label="Highest" value={die.stats.highestRoll?.toString() ?? '-'} theme={theme} />
-            <DetailStat label="Source" value={die.source} theme={theme} />
-            <DetailStat label="LOD" value={heroLod.fidelity} theme={theme} />
-          </div>
-
-          <div className="grid gap-3">
-            <label className="flex flex-col gap-1 text-xs font-semibold uppercase tracking-normal">
-              <span style={{ color: theme.tokens.colors.text.secondary }}>Name</span>
-              <input
-                type="text"
-                value={name}
-                onChange={(event) => setName(event.target.value)}
-                className="h-10 rounded-md px-3 text-sm outline-none"
-                style={{
-                  backgroundColor: theme.tokens.colors.background,
-                  color: theme.tokens.colors.text.primary,
-                  border: `1px solid ${theme.tokens.colors.text.muted}`,
-                }}
-              />
-            </label>
-
-            <label className="flex flex-col gap-1 text-xs font-semibold uppercase tracking-normal">
-              <span style={{ color: theme.tokens.colors.text.secondary }}>Tags</span>
-              <input
-                type="text"
-                value={tagsText}
-                onChange={(event) => setTagsText(event.target.value)}
-                placeholder="combat, lucky, fire"
-                className="h-10 rounded-md px-3 text-sm outline-none"
-                style={{
-                  backgroundColor: theme.tokens.colors.background,
-                  color: theme.tokens.colors.text.primary,
-                  border: `1px solid ${theme.tokens.colors.text.muted}`,
-                }}
-              />
-            </label>
-
-            <label className="flex flex-col gap-1 text-xs font-semibold uppercase tracking-normal">
-              <span style={{ color: theme.tokens.colors.text.secondary }}>Notes</span>
-              <textarea
-                value={description}
-                onChange={(event) => setDescription(event.target.value)}
-                rows={3}
-                className="resize-none rounded-md px-3 py-2 text-sm outline-none"
-                style={{
-                  backgroundColor: theme.tokens.colors.background,
-                  color: theme.tokens.colors.text.primary,
-                  border: `1px solid ${theme.tokens.colors.text.muted}`,
-                }}
-              />
-            </label>
-          </div>
-
-          <div className="flex flex-wrap gap-2">
-            <button
-              type="button"
-              onClick={() => toggleFavorite(die.id)}
-              className="h-10 rounded-md px-4 text-sm font-semibold"
-              style={{
-                backgroundColor: die.isFavorite ? 'var(--ui-tint-22)' : 'var(--ui-control-08)',
-                color: die.isFavorite ? theme.tokens.colors.accent : theme.tokens.colors.text.primary,
-                border: `1px solid ${die.isFavorite ? theme.tokens.colors.accent : theme.tokens.colors.text.muted}`,
-              }}
-              aria-pressed={die.isFavorite}
-            >
-              {die.isFavorite ? 'Favorited' : 'Favorite'}
-            </button>
-            <button
-              type="button"
-              onClick={handleSave}
-              disabled={!name.trim()}
-              className="h-10 rounded-md px-4 text-sm font-semibold disabled:opacity-50"
-              style={{
-                backgroundColor: theme.tokens.colors.accent,
-                color: theme.tokens.colors.onAccent,
-              }}
-            >
-              Save Identity
-            </button>
-            {onSpawn && (
-              <button
-                type="button"
-                onClick={onSpawn}
-                className="h-10 rounded-md px-4 text-sm font-semibold"
-                style={{
-                  backgroundColor: 'var(--ui-control-08)',
-                  color: theme.tokens.colors.text.primary,
-                  border: `1px solid ${theme.tokens.colors.text.muted}`,
-                }}
-              >
-                Add to Table
+            <div className="flex flex-wrap gap-2">
+              <button type="button" onClick={() => toggleFavorite(die.id)} aria-pressed={die.isFavorite}
+                className={`ds-button ${die.isFavorite ? 'ds-light' : ''}`}>
+                <Star size={18} fill={die.isFavorite ? 'currentColor' : 'none'} />
+                {die.isFavorite ? 'Favorited' : 'Favorite'}
               </button>
-            )}
-            <button
-              type="button"
-              disabled
-              className="h-10 rounded-md px-4 text-sm font-semibold opacity-50"
-              style={{
-                backgroundColor: 'var(--ui-control-08)',
-                color: theme.tokens.colors.text.secondary,
-                border: `1px solid ${theme.tokens.colors.text.muted}`,
-              }}
-              title="Texture and model customization will plug into this inspector."
-            >
-              Customize Skin
-            </button>
-          </div>
+              <button type="button" onClick={handleSave} disabled={!name.trim()} className="ds-button ds-primary">
+                Save Identity
+              </button>
+              {onSpawn && <button type="button" onClick={onSpawn} className="ds-button">Add to Table</button>}
+              <button type="button" disabled className="ds-button"
+                title="Texture and model customization will plug into this inspector.">
+                Customize Skin
+              </button>
+            </div>
 
-          <p className="break-all text-xs" style={{ color: theme.tokens.colors.text.muted }}>
-            ID: {die.id}
-          </p>
+            <p className="break-all text-xs text-theme-text-muted">ID: {die.id}</p>
+          </div>
         </div>
       </div>
     </div>
@@ -268,11 +174,7 @@ function HeroDieStage({
 }) {
   return (
     <div
-      className="relative aspect-square min-h-[260px] overflow-hidden rounded-lg"
-      style={{
-        backgroundColor: 'rgba(0, 0, 0, 0.32)',
-        border: `1px solid ${theme.tokens.colors.text.muted}`,
-      }}
+      className="relative aspect-square min-h-[260px] overflow-hidden rounded-lg border bg-theme-bg"
       data-testid="hero-die-stage"
       data-lod={heroLod.debugLabel}
     >
@@ -397,19 +299,11 @@ function ManagedGltfHeroDie({ scene, asset, animations, scale }: {
   )
 }
 
-function DetailStat({ label, value, theme }: { label: string; value: string; theme: Theme }) {
+function DetailStat({ label, value }: { label: string; value: string }) {
   return (
-    <div
-      className="rounded-md p-3"
-      style={{
-        backgroundColor: 'rgba(0, 0, 0, 0.18)',
-        border: `1px solid ${theme.tokens.colors.text.muted}`,
-      }}
-    >
-      <dt className="text-xs uppercase tracking-normal" style={{ color: theme.tokens.colors.text.muted }}>
-        {label}
-      </dt>
-      <dd className="mt-1 truncate font-semibold capitalize">{value}</dd>
+    <div className="ds-inset min-w-0 p-3">
+      <dt className="text-xs text-theme-text-muted">{label}</dt>
+      <dd className="mt-1 break-words font-bold capitalize">{value}</dd>
     </div>
   )
 }

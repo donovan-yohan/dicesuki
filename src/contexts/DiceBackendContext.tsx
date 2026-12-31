@@ -16,7 +16,8 @@ export interface DiceBackendState {
    *
    * `savedRollName` is display-only metadata naming the saved roll the command
    * came from (#244); it reaches the Discord room advert and nothing else. Only
-   * `savedRollExecution.ts` passes it — a plain roll from the HUD must stay
+   * `savedRollExecution.ts` passes it (an empty string for an unsaved roll).
+   * A plain roll from the HUD omits the argument entirely and must stay
    * anonymous, so callers wiring this to a DOM handler must call it explicitly
    * (`onClick={() => roll()}`) rather than passing the reference, which would
    * hand the click event in as the name.
@@ -44,12 +45,13 @@ export interface DiceBackendState {
     presentationExtras?: PercentilePresentationFields,
   ) => string | null
   /**
-   * Spawn a die that is deliberately not an owned one — always a basic die.
+   * Spawn a non-owned die. Basic unless the roll explicitly selects a free standard set.
    * Returns the client request id when the spawn was sent, otherwise null.
    */
   addGenericDie: (
     type: DiceShape,
     presentationExtras?: PercentilePresentationFields,
+    standardThemeId?: string,
   ) => string | null
   removeDie: (id: string) => void
   clearAll: () => void

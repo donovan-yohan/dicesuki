@@ -447,7 +447,7 @@ describe('useDiceStore', () => {
       asWaveRoll(() => {
         useDiceStore.getState().markDiceRolling(['tens', 'ones', 'added-d6'])
         useDiceStore.getState().recordDieSettled('tens', 0, 'd10tens', TENS)
-        // Adding a die to the table clears the active saved roll (backend behavior).
+        // Clearing the table, or losing a term it needs, lets go of the saved roll.
         useDiceStore.getState().clearActiveSavedRoll()
         useDiceStore.getState().recordDieSettled('ones', 0, 'd10', ONES)
         useDiceStore.getState().recordDieSettled('added-d6', 5, 'd6')

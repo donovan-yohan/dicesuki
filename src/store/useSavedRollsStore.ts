@@ -6,7 +6,8 @@
  */
 
 import { create } from 'zustand'
-import { persist, createJSONStorage } from 'zustand/middleware'
+import { persist } from 'zustand/middleware'
+import { readForCommit, sameSavedRevision, storage, storageError, storageKey, version, type RollSnapshot } from './savedRollStorage'
 import { SavedRoll, DiceEntry } from '../types/savedRolls'
 import { createDefaultSavedRoll } from '../lib/diceHelpers'
 import {
@@ -18,6 +19,7 @@ import {
 } from '../lib/rollSources'
 import {
   normalizeTombstones,
+  savedRollRevision,
   type SavedRollTombstones,
 } from '../lib/savedRollsMerge'
 
@@ -29,8 +31,8 @@ import {
  * action routes through here so no path can produce a roll that looks older than
  * it is — an unstamped edit would silently lose to a stale remote copy.
  */
-function touchRoll(roll: SavedRoll, now: number = Date.now()): SavedRoll {
-  return { ...roll, updatedAt: now }
+function touchRoll(roll: SavedRoll, previous = 0): SavedRoll {
+  return { ...roll, updatedAt: Math.max(Date.now(), previous + 1) }
 }
 
 export interface SavedRollsStore {
@@ -49,13 +51,13 @@ export interface SavedRollsStore {
 
   // Actions
   addRoll: (roll: SavedRoll) => void
-  updateRoll: (id: string, updates: Partial<SavedRoll>) => void
+  updateRoll: (id: string, updates: Partial<SavedRoll>, expectedRevision?: SavedRoll) => void
   deleteRoll: (id: string) => void
   duplicateRoll: (id: string) => void
   toggleFavorite: (id: string) => void
 
   // Roll usage tracking
-  markRollAsUsed: (id: string) => void
+  markRollAsUsed: (id: string, expectedRevision?: SavedRoll) => void
 
   // Editing
   startEditing: (roll: SavedRoll) => void
@@ -97,39 +99,79 @@ export function normalizePersistedSavedRollsState(persistedState: unknown): Part
   }
 }
 
-export const useSavedRollsStore = create<SavedRollsStore>()(
-  persist(
-    (set, get) => ({
+function conflict(): never {
+  throw new Error('This roll changed or was deleted. Save a copy to keep these changes, or reload to see the latest rolls.')
+}
+
+export const useSavedRollsStore = create<SavedRollsStore>()<[['zustand/persist', Partial<SavedRollsStore>]]>((publish, read, api) => {
+  // The normal persist setter publishes before writing. For a submitted edit,
+  // don't let sync or the library see a new revision if localStorage rejects it.
+  function commitRoll(update: (state: RollSnapshot) => Partial<RollSnapshot>) {
+    const disk = readForCommit(read())
+    const next = { ...disk, ...update(disk) }
+    try {
+      if (!storage) throw new Error()
+      storage.setItem(storageKey, { state: next, version })
+    } catch {
+      throw storageError()
+    }
+    publish(next)
+  }
+
+  function commitExisting(
+    id: string,
+    expected: SavedRoll | undefined,
+    update: (state: RollSnapshot, roll: SavedRoll) => Partial<RollSnapshot>,
+  ) {
+    commitRoll(state => {
+      const visible = read().savedRolls.find(roll => roll.id === id)
+      const current = state.savedRolls.find(roll => roll.id === id)
+      if (!current || !sameSavedRevision(current, visible) || (expected && !sameSavedRevision(current, expected))) conflict()
+      return update(state, current)
+    })
+  }
+
+  // Legacy editor actions also persist the whole blob through Zustand. Keep
+  // their working-copy writes from rolling back another tab's saved list.
+  function set(patch: Partial<RollSnapshot> | ((state: RollSnapshot) => Partial<RollSnapshot>)) {
+    commitRoll(state => {
+      if (JSON.stringify(state.currentlyEditing) !== JSON.stringify(read().currentlyEditing)) conflict()
+      return typeof patch === 'function' ? patch(state) : patch
+    })
+  }
+
+  return persist<SavedRollsStore, [], [], Partial<SavedRollsStore>>(
+    (_set, get) => ({
       // Initial state
       savedRolls: [],
       currentlyEditing: null,
       deletedRolls: {},
 
       // Add a new saved roll
-      addRoll: (roll) => set((state) => {
-        // Prevent duplicates by ID
-        if (state.savedRolls.some(r => r.id === roll.id)) {
-          return state
-        }
+      addRoll: (roll) => commitRoll((state) => {
+        if (state.savedRolls.some(r => r.id === roll.id) ||
+          state.deletedRolls[roll.id] !== read().deletedRolls[roll.id]) conflict()
         // Re-adding a previously deleted id retires its tombstone; leaving it
         // would have the next merge delete the new roll on sight.
         const deletedRolls = { ...state.deletedRolls }
         delete deletedRolls[roll.id]
         return {
-          savedRolls: [...state.savedRolls, touchRoll(normalizeSavedRollSources(roll))],
+          savedRolls: [...state.savedRolls, touchRoll(normalizeSavedRollSources(roll), state.deletedRolls[roll.id])],
           deletedRolls,
         }
       }),
 
       // Update an existing roll
-      updateRoll: (id, updates) => set((state) => ({
+      updateRoll: (id, updates, expected) => commitExisting(id, expected, (state, current) => ({
         savedRolls: state.savedRolls.map(roll =>
-          roll.id === id ? touchRoll(normalizeSavedRollSources({ ...roll, ...updates })) : roll
+          roll === current ? touchRoll(normalizeSavedRollSources({
+            ...roll, ...updates, id, createdAt: roll.createdAt, lastUsed: roll.lastUsed,
+          }), savedRollRevision(roll)) : roll
         )
       })),
 
       // Delete a roll
-      deleteRoll: (id) => set((state) => ({
+      deleteRoll: (id) => commitExisting(id, undefined, (state) => ({
         savedRolls: state.savedRolls.filter(roll => roll.id !== id),
         // Recorded so the delete survives a merge with a device that still has
         // its copy — a union of the two lists would otherwise resurrect it.
@@ -137,14 +179,11 @@ export const useSavedRollsStore = create<SavedRollsStore>()(
       })),
 
       // Duplicate a roll (creates a new roll with same settings)
-      duplicateRoll: (id) => set((state) => {
-        const original = state.savedRolls.find(r => r.id === id)
-        if (!original) return state
-
+      duplicateRoll: (id) => commitExisting(id, undefined, (state, original) => {
         // `roll-${Date.now()}` is only millisecond-resolution, so two duplicates
         // in the same tick used to mint the SAME id — and an id is what sync
         // keys on, so the collision cost one of them.
-        const taken = new Set(state.savedRolls.map(r => r.id))
+        const taken = new Set([...state.savedRolls.map(r => r.id), ...Object.keys(state.deletedRolls)])
         let candidate = `roll-${Date.now()}`
         for (let n = 1; taken.has(candidate); n += 1) candidate = `roll-${Date.now()}-${n}`
 
@@ -162,9 +201,9 @@ export const useSavedRollsStore = create<SavedRollsStore>()(
       }),
 
       // Toggle favorite status
-      toggleFavorite: (id) => set((state) => ({
+      toggleFavorite: (id) => commitExisting(id, undefined, (state) => ({
         savedRolls: state.savedRolls.map(roll =>
-          roll.id === id ? touchRoll({ ...roll, isFavorite: !roll.isFavorite }) : roll
+          roll.id === id ? touchRoll({ ...roll, isFavorite: !roll.isFavorite }, savedRollRevision(roll)) : roll
         )
       })),
 
@@ -174,11 +213,17 @@ export const useSavedRollsStore = create<SavedRollsStore>()(
       // metadata, not an edit to the roll: bumping the revision would let simply
       // ROLLING a saved roll beat a rename made later on another device, and let
       // it out-rank its own tombstone and come back from the dead.
-      markRollAsUsed: (id) => set((state) => ({
-        savedRolls: state.savedRolls.map(roll =>
-          roll.id === id ? { ...roll, lastUsed: Date.now() } : roll
-        )
-      })),
+      markRollAsUsed: (id, expected) => {
+        try {
+          commitExisting(id, expected, (state, current) => ({
+            savedRolls: state.savedRolls.map(roll =>
+              roll === current ? { ...roll, lastUsed: Date.now() } : roll
+            )
+          }))
+        } catch {
+          // Usage is optional. A conflict or storage failure must not cancel scoring.
+        }
+      },
 
       // Start editing a roll (creates a working copy)
       startEditing: (roll) => set({
@@ -281,18 +326,18 @@ export const useSavedRollsStore = create<SavedRollsStore>()(
       },
     }),
     {
-      name: 'dicesuki-saved-rolls', // localStorage key
-      storage: createJSONStorage(() => localStorage),
+      name: storageKey,
+      storage,
       // v1 -> v2 adds `deletedRolls` (delete tombstones) and per-roll
       // `updatedAt`. The bump is what makes `migrate` run for everyone already
       // holding a v1 blob — persist skips it when the version matches, which
       // would leave `deletedRolls` undefined on exactly the installs that have
       // saved rolls worth syncing.
-      version: 2,
+      version,
       migrate: normalizePersistedSavedRollsState,
     }
-  )
-)
+  )(publish, read, api)
+})
 
 // Helper function to create a new roll and start editing
 export function createAndStartEditingRoll(): SavedRoll {
@@ -309,8 +354,10 @@ export function saveAndStopEditing() {
   const existingRoll = useSavedRollsStore.getState().savedRolls.find(r => r.id === currentlyEditing.id)
 
   if (existingRoll) {
-    updateRoll(currentlyEditing.id, currentlyEditing)
+    if (existingRoll.createdAt !== currentlyEditing.createdAt || existingRoll.updatedAt !== currentlyEditing.updatedAt) conflict()
+    updateRoll(currentlyEditing.id, currentlyEditing, existingRoll)
   } else {
+    if (currentlyEditing.updatedAt !== undefined || useSavedRollsStore.getState().deletedRolls[currentlyEditing.id]) conflict()
     addRoll(currentlyEditing)
   }
 

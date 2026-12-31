@@ -13,7 +13,7 @@ export function PrivacyPage() {
         </Link>
 
         <header className="mb-10">
-          <h1 className="text-3xl font-bold sm:text-4xl">Privacy Policy</h1>
+          <h1 className="ds-title text-3xl sm:text-4xl">Privacy Policy</h1>
           <p className="mt-3 text-sm text-theme-text-muted">
             Last updated: {LEGAL_LAST_UPDATED}
           </p>
@@ -243,7 +243,7 @@ export function PrivacyPage() {
           </section>
         </div>
 
-        <p className="mt-12 border-t border-white/10 pt-6 text-sm text-theme-text-muted">
+        <p className="mt-12 border-t pt-6 text-sm text-theme-text-muted">
           These documents are provided for transparency and may be updated as the
           service evolves.
         </p>

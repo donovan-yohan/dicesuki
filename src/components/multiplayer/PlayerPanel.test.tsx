@@ -1,33 +1,12 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { ThemeContext } from '../../contexts/ThemeContext'
-import type { PlayerInfo } from '../../lib/multiplayerMessages'
-import { useMultiplayerStore, SOLO_WORKER_SERVER_URL } from '../../store/useMultiplayerStore'
+import type { EngineConfig, PlayerInfo } from '../../lib/multiplayerMessages'
+import { useMultiplayerStore } from '../../store/useMultiplayerStore'
 import { defaultTheme } from '../../themes/tokens'
 import { PlayerPanel } from './PlayerPanel'
 import { connectionIndicator } from './connectionIndicator'
-
-// The solo branch renders a self-contained go-online widget with its own network
-// hooks; stub it so this suite only verifies PlayerPanel's solo/live branching.
-vi.mock('./SoloRoomControls', () => ({
-  SoloRoomControls: () => <div data-testid="solo-room-controls-stub" />,
-}))
-
-// `useMultiplayerStore.reset()` deliberately preserves `serverUrl` — it is
-// connection configuration, not room state, so leaving a room must not forget
-// which server the client is pointed at. That makes `serverUrl` the one field a
-// `reset()` in `beforeEach` cannot restore: the solo-room test below switches it
-// to the worker sentinel, and every later test would then render PlayerPanel's
-// solo branch and lose the live-room controls it asserts on (issue #224).
-// Capture the pristine default once at import time and re-pin it around every
-// test so this suite is order-independent.
-const DEFAULT_SERVER_URL = useMultiplayerStore.getState().serverUrl
-
-function resetMultiplayerStore() {
-  useMultiplayerStore.getState().reset()
-  useMultiplayerStore.setState({ serverUrl: DEFAULT_SERVER_URL })
-}
 
 const player = (id: string, name: string, color = '#8B5CF6'): PlayerInfo => ({
   id,
@@ -50,7 +29,7 @@ function setRoster(players: PlayerInfo[], opts: {
   })
 }
 
-function renderPanel() {
+function renderPanel(view: 'players' | 'invite' = 'players', onClose = vi.fn(), onLeave = vi.fn()) {
   return render(
     <ThemeContext.Provider
       value={{
@@ -61,20 +40,20 @@ function renderPanel() {
         purchaseTheme: vi.fn(async () => true),
       }}
     >
-      <PlayerPanel isOpen />
+      <PlayerPanel isOpen view={view} onClose={onClose} onLeave={onLeave} />
     </ThemeContext.Provider>,
   )
 }
 
-// One file-level pair instead of a per-describe copy: every test starts from the
-// same pristine store, whatever order the runner picks.
-beforeEach(() => {
-  resetMultiplayerStore()
+beforeEach(() => useMultiplayerStore.getState().reset())
+afterEach(() => {
+  cleanup()
+  useMultiplayerStore.getState().reset()
 })
 
-afterEach(() => {
-  resetMultiplayerStore()
-})
+function openSettings() {
+  fireEvent.click(screen.getByRole('button', { name: /^(Host|Room) settings$/ }))
+}
 
 describe('connectionIndicator', () => {
   it('maps each status to a distinct label', () => {
@@ -125,10 +104,10 @@ describe('PlayerPanel roster', () => {
   it('toggles the player filter when a roster row is clicked', () => {
     // Arrange
     setRoster([player('a', 'Alice')], { localPlayerId: 'a', hostId: 'a' })
-    renderPanel()
-
-    // Act
+    const close = vi.fn()
+    renderPanel('players', close)
     fireEvent.click(screen.getByRole('button', { name: /filter by alice/i }))
+    expect(close).toHaveBeenCalledOnce()
 
     // Assert
     expect(useMultiplayerStore.getState().selectedPlayerId).toBe('a')
@@ -151,6 +130,8 @@ describe('PlayerPanel roster', () => {
     renderPanel()
 
     expect(screen.getByText('Disconnected')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Manage Alice' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Manage Bob' }))
     fireEvent.click(screen.getByTestId('remove-player-b'))
     expect(JSON.parse(send.mock.calls[0][0])).toEqual({ type: 'remove_player', playerId: 'b' })
     expect(screen.queryByTestId('remove-player-a')).not.toBeInTheDocument()
@@ -168,6 +149,7 @@ describe('PlayerPanel motion control', () => {
       socket: { send } as unknown as WebSocket,
     })
     renderPanel()
+    openSettings()
 
     // Act: choose the whole-room policy.
     fireEvent.click(screen.getByRole('radio', { name: /whole room/i }))
@@ -192,6 +174,7 @@ describe('PlayerPanel motion control', () => {
       roomSettings: { version: 1, motionControl: 'off' },
     })
     renderPanel()
+    openSettings()
 
     // Assert: the active option reflects the current mode and controls are disabled.
     const off = screen.getByRole('radio', { name: /^off$/i })
@@ -200,16 +183,18 @@ describe('PlayerPanel motion control', () => {
     expect(screen.getByRole('radio', { name: /whole room/i })).toBeDisabled()
   })
 
-  it('gives the host a Fit-my-window arena button that sends the window aspect', () => {
+  it('gives the host a Fit-my-screen arena button that sends the window aspect', () => {
     // Arrange: local player is the host with a connected socket.
     const send = vi.fn()
     setRoster([player('a', 'Alice')], { localPlayerId: 'a', hostId: 'a' })
     useMultiplayerStore.setState({
       isHost: true,
       roomSettings: { version: 1 },
+      engineConfig: { arenaHalfX: 4.5, arenaHalfZ: 8 } as EngineConfig,
       socket: { send } as unknown as WebSocket,
     })
     renderPanel()
+    openSettings()
 
     // Act: fit the shared arena to the host's browser window (ADR 009 auto preset).
     fireEvent.click(screen.getByTestId('arena-preset-fit'))
@@ -222,14 +207,15 @@ describe('PlayerPanel motion control', () => {
     expect(payload.aspect).toBeGreaterThan(0)
   })
 
-  it('shows the Fit-my-window arena button disabled for non-hosts', () => {
+  it('shows the Fit-my-screen arena button disabled for non-hosts', () => {
     // Arrange: local player is not the host.
     setRoster([player('a', 'Alice'), player('b', 'Bob')], {
       localPlayerId: 'b',
       hostId: 'a',
     })
-    useMultiplayerStore.setState({ isHost: false, roomSettings: { version: 1 } })
+    useMultiplayerStore.setState({ isHost: false, roomSettings: { version: 1 }, engineConfig: { arenaHalfX: 4.5, arenaHalfZ: 8 } as EngineConfig })
     renderPanel()
+    openSettings()
 
     // Assert: the auto/fit control is present but read-only for non-hosts.
     expect(screen.getByTestId('arena-preset-fit')).toBeDisabled()
@@ -251,6 +237,7 @@ describe('PlayerPanel delegated roller', () => {
     })
     renderPanel()
 
+    fireEvent.click(screen.getByRole('button', { name: 'Manage Bob' }))
     // Act: give Bob the dice.
     fireEvent.click(screen.getByRole('button', { name: /make bob the roller/i }))
 
@@ -280,6 +267,7 @@ describe('PlayerPanel delegated roller', () => {
     // Assert: everyone sees a single "rolling" badge (on Bob's row).
     expect(screen.getByLabelText('Rolling for the table')).toBeInTheDocument()
 
+    fireEvent.click(screen.getByRole('button', { name: 'Manage Bob' }))
     // Act: host revokes via Bob's now-active toggle.
     fireEvent.click(screen.getByRole('button', { name: /revoke roller from bob/i }))
 
@@ -322,6 +310,7 @@ describe('PlayerPanel room theme', () => {
       socket: { send } as unknown as WebSocket,
     })
     renderPanel()
+    openSettings()
 
     // Act: host selects the current cyberpunk world preview card.
     fireEvent.click(screen.getByTestId('room-theme-card-cyberpunk-cutline'))
@@ -344,6 +333,7 @@ describe('PlayerPanel room theme', () => {
       socket: { send } as unknown as WebSocket,
     })
     renderPanel()
+    openSettings()
 
     // The legacy room selection marks its current world without a settings write.
     expect(send).not.toHaveBeenCalled()
@@ -368,6 +358,7 @@ describe('PlayerPanel room theme', () => {
       roomSettings: { version: 1, themeId: 'neon-cyber-city' },
     })
     renderPanel()
+    openSettings()
 
     const card = screen.getByTestId('room-theme-card-cyberpunk-cutline') as HTMLButtonElement
     expect(card.disabled).toBe(true)
@@ -376,37 +367,64 @@ describe('PlayerPanel room theme', () => {
   })
 })
 
-describe('PlayerPanel solo vs live room', () => {
-  it('shows the go-online controls and hides live-room controls in a solo room', () => {
-    setRoster([player('a', 'You')], { localPlayerId: 'a', hostId: 'a' })
-    useMultiplayerStore.setState({
-      serverUrl: SOLO_WORKER_SERVER_URL,
-      isHost: true,
-      roomSettings: { version: 1 },
-    })
-
-    renderPanel()
-
-    expect(screen.getByTestId('solo-room-controls-stub')).toBeInTheDocument()
-    // Live-room-only sections are hidden in solo (nothing to configure yet).
-    expect(screen.queryByTestId('room-visibility')).toBeNull()
-    expect(screen.queryByTestId('motion-control')).toBeNull()
-    expect(screen.queryByTestId('room-theme-control')).toBeNull()
+describe('Room sheet', () => {
+  beforeEach(() => {
+    setRoster([player('b', 'Bob'), player('a', 'Alice')], { localPlayerId: 'b', hostId: 'a' })
+    useMultiplayerStore.setState({ roomId: 'M7a_2K', roomSettings: { version: 1, playerCap: 4 } })
   })
 
-  it('shows live-room controls (not the go-online widget) in a server room', () => {
-    setRoster([player('a', 'You')], { localPlayerId: 'a', hostId: 'a' })
-    useMultiplayerStore.setState({
-      serverUrl: 'ws://localhost:8080',
-      isHost: true,
-      roomSettings: { version: 1 },
-    })
+  it('opens Invite directly and moves focus between views in one dialog', () => {
+    renderPanel('invite')
+    expect(screen.getByRole('dialog', { name: 'Invite players' })).toHaveTextContent('M7a_2K')
+    fireEvent.click(screen.getByRole('button', { name: /Players · 2 of 4/ }))
+    expect(screen.getByRole('dialog', { name: 'Players' })).toBeInTheDocument()
+    const invite = screen.getByRole('button', { name: 'Invite' })
+    expect(invite).toHaveFocus()
+    expect(screen.getAllByRole('button', { name: /Filter by/ })[0]).toHaveTextContent('Alice')
+    expect(screen.queryByRole('button', { name: /Manage/ })).toBeNull()
+    fireEvent.click(invite)
+    expect(screen.getByRole('button', { name: 'Copy link' })).toHaveFocus()
+    expect(screen.getAllByRole('dialog')).toHaveLength(1)
+  })
 
+  it('updates occupancy and hides stale invitations on connection loss', () => {
+    renderPanel('invite')
+    act(() => useMultiplayerStore.setState({ players: new Map([['b', player('b', 'Bob')]]) }))
+    expect(screen.getByText(/Players · 1 of 4/)).toBeInTheDocument()
+    act(() => useMultiplayerStore.setState({ connectionStatus: 'connecting' }))
+    expect(screen.getByRole('status')).toHaveTextContent('Reconnecting')
+    expect(screen.queryByText(/1 of 4/)).toBeNull()
+    expect(screen.queryByText('Copy link')).toBeNull()
+  })
+
+  it('waits for confirmed public visibility before offering a room name', () => {
+    const send = vi.fn()
+    useMultiplayerStore.setState({ hostId: 'b', isHost: true, socket: { send } as unknown as WebSocket })
     renderPanel()
+    expect(screen.queryByRole('radio')).toBeNull()
+    openSettings()
+    expect(screen.getByRole('radio', { name: 'Unlisted' })).toHaveAttribute('aria-checked', 'true')
+    fireEvent.click(screen.getByRole('radio', { name: 'Public' }))
+    const settings = { version: 1, playerCap: 4, visibility: 'public' }
+    expect(JSON.parse(send.mock.calls[0][0])).toEqual({ type: 'update_settings', settings })
+    expect(screen.queryByLabelText('Public room name')).toBeNull()
+    act(() => useMultiplayerStore.setState({ roomSettings: settings }))
+    const input = screen.getByLabelText('Public room name')
+    fireEvent.change(input, { target: { value: ' Friday night ' } })
+    expect(send).toHaveBeenCalledOnce()
+    fireEvent.blur(input)
+    expect(JSON.parse(send.mock.calls[1][0]).settings).toEqual({ ...settings, roomName: 'Friday night' })
+  })
 
-    expect(screen.queryByTestId('solo-room-controls-stub')).toBeNull()
-    expect(screen.getByTestId('room-visibility')).toBeInTheDocument()
-    expect(screen.getByTestId('motion-control')).toBeInTheDocument()
-    expect(screen.getByTestId('room-theme-control')).toBeInTheDocument()
+  it('releases the seat and clears the session before returning to solo', () => {
+    const send = vi.fn()
+    const close = vi.fn()
+    const onLeave = vi.fn(() => expect(useMultiplayerStore.getState().roomId).toBeNull())
+    useMultiplayerStore.setState({ socket: { send, close } as unknown as WebSocket })
+    renderPanel('players', vi.fn(), onLeave)
+    fireEvent.click(screen.getByRole('button', { name: 'Leave room' }))
+    expect(JSON.parse(send.mock.calls[0][0])).toEqual({ type: 'leave' })
+    expect(close).toHaveBeenCalledOnce()
+    expect(onLeave).toHaveBeenCalledOnce()
   })
 })

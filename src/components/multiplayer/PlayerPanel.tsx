@@ -1,19 +1,19 @@
-import { useEffect, useState } from 'react'
-import { motion, AnimatePresence } from 'framer-motion'
-import { useMultiplayerStore, SOLO_WORKER_SERVER_URL } from '../../store/useMultiplayerStore'
-import { useTheme } from '../../contexts/ThemeContext'
-import { shouldReduceMotion } from '../../animations/ui-transitions'
+import { useLayoutEffect, useRef, useState } from 'react'
+import { Check, ChevronDown, Crown, Dices, Ellipsis, LogOut, Plus, Users } from 'lucide-react'
+import { useMultiplayerStore } from '../../store/useMultiplayerStore'
+import { BottomSheet } from '../panels/BottomSheet'
 import { connectionIndicator } from './connectionIndicator'
 import { RoomShare } from './RoomShare'
-import { SoloRoomControls } from './SoloRoomControls'
 import { RoomSizeControl } from './RoomSizeControl'
 import {
   getMotionControl,
+  getRoomCapacity,
   getRoller,
   getRoomThemeId,
   getRoomName,
   isRoomPublic,
   ROOM_NAME_MAX_LEN,
+  type PlayerInfo,
 } from '../../lib/multiplayerMessages'
 import { RoomThemePicker } from './RoomThemePicker'
 import {
@@ -22,482 +22,232 @@ import {
   MOTION_CONTROL_OPTIONS,
 } from '../../hooks/useRoomMotionNotices'
 
+type View = 'players' | 'invite'
+
 interface PlayerPanelProps {
   isOpen: boolean
+  view?: View
+  onClose?: () => void
+  /** Navigate to solo after the store has released the seat. */
+  onLeave?: () => void
 }
 
-export function PlayerPanel({ isOpen }: PlayerPanelProps) {
-  const players = useMultiplayerStore((s) => s.players)
-  const localPlayerId = useMultiplayerStore((s) => s.localPlayerId)
-  const hostId = useMultiplayerStore((s) => s.hostId)
-  const connectionStatus = useMultiplayerStore((s) => s.connectionStatus)
-  const selectedPlayerId = useMultiplayerStore((s) => s.selectedPlayerId)
-  const setSelectedPlayerId = useMultiplayerStore((s) => s.setSelectedPlayerId)
+export function PlayerPanel({ isOpen, view = 'players', onClose = () => {}, onLeave }: PlayerPanelProps) {
   const roomId = useMultiplayerStore((s) => s.roomId)
-  const serverUrl = useMultiplayerStore((s) => s.serverUrl)
-  const isHost = useMultiplayerStore((s) => s.isHost)
+  const status = useMultiplayerStore((s) => s.connectionStatus)
+  const players = useMultiplayerStore((s) => s.players)
+  const hostId = useMultiplayerStore((s) => s.hostId)
   const roomSettings = useMultiplayerStore((s) => s.roomSettings)
-  const setMotionControl = useMultiplayerStore((s) => s.setMotionControl)
-  const setRoller = useMultiplayerStore((s) => s.setRoller)
-  const setRoomTheme = useMultiplayerStore((s) => s.setRoomTheme)
-  const setVisibility = useMultiplayerStore((s) => s.setVisibility)
-  const setRoomName = useMultiplayerStore((s) => s.setRoomName)
-  const removePlayer = useMultiplayerStore((s) => s.removePlayer)
   const disconnect = useMultiplayerStore((s) => s.disconnect)
-  const reduceMotion = shouldReduceMotion()
-  const { currentTheme } = useTheme()
-  const colors = currentTheme.tokens.colors
-  const motionControl = getMotionControl(roomSettings)
-  const rollerId = getRoller(roomSettings)
-  const roomThemeId = getRoomThemeId(roomSettings)
-  const roomIsPublic = isRoomPublic(roomSettings)
-  const roomName = getRoomName(roomSettings)
-  // Solo runs the in-browser worker room (sentinel serverUrl). The panel then
-  // becomes the "go online" entry point instead of showing live-room controls.
-  const isSolo = serverUrl === SOLO_WORKER_SERVER_URL
+  const [page, setPage] = useState(view)
+  const content = useRef<HTMLDivElement>(null)
+  const switched = useRef(false)
+  useLayoutEffect(() => {
+    if (isOpen) setPage(view)
+  }, [isOpen, view])
+  useLayoutEffect(() => {
+    if (!switched.current) return
+    switched.current = false
+    content.current?.querySelector('button')?.focus()
+  }, [page])
 
-  // Local draft for the room-name input so we only push an update_settings on
-  // commit (blur/Enter), not on every keystroke. Re-seed when the authoritative
-  // name changes (e.g. another host action or reconnect).
-  const [nameDraft, setNameDraft] = useState(roomName ?? '')
-  useEffect(() => {
-    setNameDraft(roomName ?? '')
-  }, [roomName])
-
-  const commitRoomName = () => {
-    if ((roomName ?? '') !== nameDraft.trim()) {
-      setRoomName(nameDraft)
-    }
+  function switchTo(next: View) {
+    switched.current = true
+    setPage(next)
   }
 
-  // Host first, then the rest in join order.
-  const playersArray = Array.from(players.values()).sort((a, b) => {
-    if (a.id === hostId) return -1
-    if (b.id === hostId) return 1
-    return 0
-  })
+  const limit = getRoomCapacity(roomSettings)
+  const title = page === 'invite' ? 'Invite players' : 'Players'
+  const live = status === 'connected' && !!roomId
+  const leave = (
+    <button type="button" className="ds-button ds-quiet w-full" onClick={() => {
+      disconnect()
+      onClose()
+      onLeave?.()
+    }}>
+      <LogOut size={18} aria-hidden /> Leave room
+    </button>
+  )
 
   return (
-    <AnimatePresence>
-      {isOpen && (
-        <motion.div
-          className="theme-panel fixed z-30 flex flex-col rounded-xl overflow-hidden"
-          style={{
-            // Starts below the top-right Shop CornerIcon (16px + 56px).
-            top: '80px',
-            right: '16px',
-            width: '232px',
-            maxHeight: '60vh',
-            backgroundColor: 'var(--ui-roster-surface)',
-            backdropFilter: 'blur(10px)',
-            border: '1px solid var(--ui-roster-border)',
-            boxShadow: '0 8px 24px rgba(0,0,0,0.35)',
-          }}
-          initial={!reduceMotion ? { x: 100, opacity: 0 } : { opacity: 0 }}
-          animate={!reduceMotion ? { x: 0, opacity: 1 } : { opacity: 1 }}
-          exit={!reduceMotion ? { x: 100, opacity: 0 } : { opacity: 0 }}
-          transition={{ duration: 0.3, ease: 'easeOut' }}
-          data-testid="player-roster"
-        >
-          {/* Header: room id + player count */}
-          <div
-            className="flex items-center justify-between px-3 py-2"
-            style={{
-              borderBottom: '1px solid rgba(255,255,255,0.08)',
-              color: colors.text.secondary,
-            }}
-          >
-            <span className="text-xs font-mono" style={{ letterSpacing: '0.05em' }}>
-              {roomId}
-            </span>
-            <span className="text-xs">{playersArray.length}/8</span>
-          </div>
-
-          {isSolo ? (
-            <SoloRoomControls />
-          ) : (
+    <BottomSheet isOpen={isOpen} onClose={onClose} title={title} height="auto"
+      constrainToViewport handleOnlyDrag desktopClassName="ds-compact-sheet">
+      <div key={roomId} ref={content} className="grid min-w-0 grid-cols-1 gap-4 text-theme-text" data-testid="player-roster">
+        {!live ? (
           <>
-          {/* Share controls: copy link, native share, QR (issue #77) */}
-          <RoomShare />
-
-          {/* Roster rows */}
-          <div className="flex flex-col gap-1 p-2 overflow-y-auto">
-            {playersArray.map((player) => {
-              const isLocal = player.id === localPlayerId
-              const isHostPlayer = player.id === hostId
-              const isSelected = player.id === selectedPlayerId
-              const indicator = connectionIndicator(
-                isLocal ? connectionStatus : player.connected === false ? 'disconnected' : 'connected',
-              )
-
-              const isRollerPlayer = player.id === rollerId
-
-              return (
-                <div key={player.id} className="flex items-center gap-1">
-                <button
-                  onClick={() => setSelectedPlayerId(player.id)}
-                  className="flex flex-1 items-center gap-2 rounded-lg px-2 py-1.5 text-left"
-                  style={{
-                    backgroundColor: isSelected
-                      ? 'rgba(255,255,255,0.14)'
-                      : 'transparent',
-                    border: isSelected
-                      ? '1px solid rgba(255,255,255,0.35)'
-                      : '1px solid transparent',
-                    cursor: 'pointer',
-                    color: colors.text.primary,
-                  }}
-                  title={`Filter by ${player.displayName}`}
-                  aria-label={`Filter by ${player.displayName}${isHostPlayer ? ', host' : ''}${isLocal ? ' (you)' : ''}`}
-                  aria-pressed={isSelected}
-                >
-                  {/* Color avatar */}
-                  <span
-                    className="flex items-center justify-center rounded-full font-bold text-xs"
-                    style={{
-                      width: '28px',
-                      height: '28px',
-                      flexShrink: 0,
-                      backgroundColor: player.color,
-                      color: 'white',
-                      textShadow: '0 1px 2px rgba(0,0,0,0.5)',
-                      border: isLocal
-                        ? '2px solid rgba(255,255,255,0.7)'
-                        : '2px solid transparent',
-                    }}
-                  >
-                    {player.displayName.charAt(0).toUpperCase()}
-                  </span>
-
-                  {/* Name + tags */}
-                  <span className="flex-1 min-w-0 flex items-center gap-1">
-                    <span className="truncate text-sm">{player.displayName}</span>
-                    {isLocal && (
-                      <span
-                        className="text-xs"
-                        style={{ color: colors.text.muted }}
-                      >
-                        (You)
-                      </span>
-                    )}
-                    {isHostPlayer && (
-                      <span title="Host" aria-label="Host" role="img">
-                        👑
-                      </span>
-                    )}
-                    {isRollerPlayer && (
-                      <span
-                        title="Rolling for the table"
-                        aria-label="Rolling for the table"
-                        role="img"
-                      >
-                        🎲
-                      </span>
-                    )}
-                    {!isLocal && player.connected === false && (
-                      <span className="text-xs" style={{ color: colors.text.muted }}>
-                        Disconnected
-                      </span>
-                    )}
-                  </span>
-
-                  {/* Connection state */}
-                  <span
-                    title={indicator.label}
-                    aria-label={indicator.label}
-                    role="img"
-                    style={{
-                      width: '9px',
-                      height: '9px',
-                      borderRadius: '50%',
-                      flexShrink: 0,
-                      backgroundColor: indicator.color,
-                      boxShadow: `0 0 6px ${indicator.color}`,
-                    }}
-                  />
-                </button>
-                {isHost && (
-                  <button
-                    type="button"
-                    onClick={() => setRoller(isRollerPlayer ? null : player.id)}
-                    title={
-                      isRollerPlayer
-                        ? 'Revoke roller'
-                        : `Give ${player.displayName} the dice`
-                    }
-                    aria-label={
-                      isRollerPlayer
-                        ? `Revoke roller from ${player.displayName}`
-                        : `Make ${player.displayName} the roller`
-                    }
-                    aria-pressed={isRollerPlayer}
-                    data-testid={`roller-toggle-${player.id}`}
-                    className="flex items-center justify-center rounded-md"
-                    style={{
-                      width: '28px',
-                      height: '28px',
-                      flexShrink: 0,
-                      fontSize: '13px',
-                      cursor: 'pointer',
-                      color: isRollerPlayer ? 'var(--ui-room-active-ink)' : colors.text.primary,
-                      backgroundColor: isRollerPlayer
-                        ? 'var(--ui-room-active)'
-                        : 'rgba(255,255,255,0.06)',
-                      border: '1px solid rgba(255,255,255,0.12)',
-                      opacity: isRollerPlayer ? 1 : 0.75,
-                    }}
-                  >
-                    🎲
-                  </button>
-                )}
-                {isHost && !isLocal && (
-                  <button
-                    type="button"
-                    onClick={() => removePlayer(player.id)}
-                    title={`Remove ${player.displayName} from room`}
-                    aria-label={`Remove ${player.displayName} from room`}
-                    data-testid={`remove-player-${player.id}`}
-                    className="flex items-center justify-center rounded-md"
-                    style={{
-                      width: '28px',
-                      height: '28px',
-                      flexShrink: 0,
-                      fontSize: '14px',
-                      cursor: 'pointer',
-                      color: '#fecaca',
-                      backgroundColor: 'rgba(127,29,29,0.35)',
-                      border: '1px solid rgba(248,113,113,0.25)',
-                    }}
-                  >
-                    ×
-                  </button>
-                )}
-                </div>
-              )
-            })}
-          </div>
-
-          {/* Room visibility: host opts the room into the public browser (#79).
-              Everyone sees the current state; only the host can change it. */}
-          <div
-            className="flex flex-col gap-1.5 px-3 py-2.5"
-            style={{ borderTop: '1px solid rgba(255,255,255,0.08)' }}
-            data-testid="room-visibility"
-          >
-            <div className="flex items-center justify-between">
-              <span
-                className="text-xs font-semibold uppercase"
-                style={{ letterSpacing: '0.06em', color: colors.text.secondary }}
-              >
-                Discovery
-              </span>
-              {!isHost && (
-                <span className="text-xs" style={{ color: colors.text.muted }}>
-                  Host controls
-                </span>
-              )}
-            </div>
-
-            <div
-              role="radiogroup"
-              aria-label="Room visibility"
-              className="flex rounded-lg overflow-hidden"
-              style={{ border: '1px solid rgba(255,255,255,0.12)' }}
-            >
-              {(['unlisted', 'public'] as const).map((mode, index) => {
-                const isActive = mode === (roomIsPublic ? 'public' : 'unlisted')
-                return (
-                  <button
-                    key={mode}
-                    type="button"
-                    role="radio"
-                    aria-checked={isActive}
-                    disabled={!isHost}
-                    onClick={() => isHost && setVisibility(mode)}
-                    data-testid={`visibility-${mode}`}
-                    className="flex-1 px-1.5 py-1.5 text-xs font-medium transition-colors"
-                    style={{
-                      backgroundColor: isActive ? 'var(--ui-room-active)' : 'transparent',
-                      color: isActive ? 'var(--ui-room-active-ink)' : colors.text.secondary,
-                      cursor: isHost ? 'pointer' : 'default',
-                      opacity: !isHost && !isActive ? 0.5 : 1,
-                      borderLeft: index > 0 ? '1px solid rgba(255,255,255,0.12)' : 'none',
-                    }}
-                  >
-                    {mode === 'public' ? 'Public' : 'Unlisted'}
-                  </button>
-                )
-              })}
-            </div>
-
-            <span className="text-xs" style={{ color: colors.text.muted, lineHeight: 1.35 }}>
-              {roomIsPublic
-                ? 'Anyone can find and join this room from the browser.'
-                : 'Only people with the code can join. Hidden from the browser.'}
-            </span>
-
-            {/* Room name — shown in the public browser. Editable by the host once
-                the room is public. */}
-            {roomIsPublic && (
-              isHost ? (
-                <input
-                  type="text"
-                  value={nameDraft}
-                  maxLength={ROOM_NAME_MAX_LEN}
-                  placeholder="Name this room"
-                  aria-label="Public room name"
-                  data-testid="room-name-input"
-                  onChange={(e) => setNameDraft(e.target.value)}
-                  onBlur={commitRoomName}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') {
-                      e.currentTarget.blur()
-                    }
-                  }}
-                  className="mt-1 w-full rounded-md px-2 py-1.5 text-sm"
-                  style={{
-                    backgroundColor: 'rgba(255,255,255,0.06)',
-                    border: '1px solid rgba(255,255,255,0.12)',
-                    color: colors.text.primary,
-                  }}
-                />
-              ) : (
-                roomName && (
-                  <span className="mt-1 text-sm" style={{ color: colors.text.primary }}>
-                    {roomName}
-                  </span>
-                )
-              )
-            )}
-          </div>
-
-          {/* Room size: the host shapes the shared arena; everyone in the room
-              sees the same shape (Shared-ADR-009). Read-only for non-hosts. */}
-          <div
-            className="flex flex-col gap-1.5 px-3 py-2.5"
-            style={{ borderTop: '1px solid rgba(255,255,255,0.08)' }}
-          >
-            <RoomSizeControl showAuto disabled={!isHost} />
-          </div>
-
-          {/* Motion control: host sets the room's device-motion policy; everyone
-              sees the current mode (read-only for non-hosts). */}
-          <div
-            className="flex flex-col gap-1.5 px-3 py-2.5"
-            style={{ borderTop: '1px solid rgba(255,255,255,0.08)' }}
-            data-testid="motion-control"
-          >
-            <div className="flex items-center justify-between">
-              <span
-                className="text-xs font-semibold uppercase"
-                style={{ letterSpacing: '0.06em', color: colors.text.secondary }}
-              >
-                Motion
-              </span>
-              {!isHost && (
-                <span className="text-xs" style={{ color: colors.text.muted }}>
-                  Host controls
-                </span>
-              )}
-            </div>
-
-            <div
-              role="radiogroup"
-              aria-label="Room motion mode"
-              className="flex rounded-lg overflow-hidden"
-              style={{ border: '1px solid rgba(255,255,255,0.12)' }}
-            >
-              {MOTION_CONTROL_OPTIONS.map((mode) => {
-                const isActive = mode === motionControl
-                return (
-                  <button
-                    key={mode}
-                    type="button"
-                    role="radio"
-                    aria-checked={isActive}
-                    disabled={!isHost}
-                    onClick={() => isHost && setMotionControl(mode)}
-                    title={MOTION_CONTROL_DESCRIPTIONS[mode]}
-                    className="flex-1 px-1.5 py-1.5 text-xs font-medium transition-colors"
-                    style={{
-                      backgroundColor: isActive
-                        ? 'var(--ui-room-active)'
-                        : 'transparent',
-                      color: isActive ? 'var(--ui-room-active-ink)' : colors.text.secondary,
-                      cursor: isHost ? 'pointer' : 'default',
-                      opacity: !isHost && !isActive ? 0.5 : 1,
-                      borderLeft: mode !== MOTION_CONTROL_OPTIONS[0]
-                        ? '1px solid rgba(255,255,255,0.12)'
-                        : 'none',
-                    }}
-                  >
-                    {MOTION_CONTROL_LABELS[mode]}
-                  </button>
-                )
-              })}
-            </div>
-
-            <span className="text-xs" style={{ color: colors.text.muted, lineHeight: 1.35 }}>
-              {MOTION_CONTROL_DESCRIPTIONS[motionControl]}
-            </span>
-          </div>
-
-          {/* Room theme: host picks the shared environment/tray look everyone
-              sees; each player's personal dice skins stay their own (#75). */}
-          <div
-            className="flex flex-col gap-1.5 px-3 py-2.5"
-            style={{ borderTop: '1px solid rgba(255,255,255,0.08)' }}
-            data-testid="room-theme-control"
-          >
-            <div className="flex items-center justify-between">
-              <span
-                className="text-xs font-semibold uppercase"
-                style={{ letterSpacing: '0.06em', color: colors.text.secondary }}
-              >
-                Room Theme
-              </span>
-              {!isHost && (
-                <span className="text-xs" style={{ color: colors.text.muted }}>
-                  Host controls
-                </span>
-              )}
-            </div>
-
-            <RoomThemePicker
-              value={roomThemeId}
-              onChange={(themeId) => {
-                if (!isHost) return
-                setRoomTheme(themeId)
-              }}
-              disabled={!isHost}
-              label="Room theme"
-            />
-
-            <span className="text-xs" style={{ color: colors.text.muted, lineHeight: 1.35 }}>
-              Sets the shared table look. Your dice skins stay your own.
-            </span>
-          </div>
-
-          <div className="px-3 py-2.5" style={{ borderTop: '1px solid rgba(255,255,255,0.08)' }}>
-            <button
-              type="button"
-              onClick={() => {
-                disconnect()
-              }}
-              className="w-full rounded-md px-2 py-1.5 text-xs font-medium"
-              style={{
-                color: '#fecaca',
-                backgroundColor: 'rgba(127,29,29,0.3)',
-                border: '1px solid rgba(248,113,113,0.25)',
-              }}
-            >
-              Leave room
-            </button>
-          </div>
+            <p role="status">{status === 'connecting' ? 'Reconnecting…' : 'Room unavailable'}</p>
+            {leave}
           </>
+        ) : page === 'invite' ? (
+          <>
+            <RoomShare />
+            <button type="button" className="ds-button ds-quiet" onClick={() => switchTo('players')}>
+              <Users size={18} aria-hidden /> Players · {players.size} of {limit}
+            </button>
+          </>
+        ) : (
+          <>
+            <div className="ds-inset flex flex-wrap items-center justify-between gap-2 p-3">
+              <div>
+                <div className="text-sm font-semibold text-theme-text-secondary">
+                  {isRoomPublic(roomSettings) ? 'Public' : 'Unlisted'} · {players.size} of {limit}
+                </div>
+                <code className="select-all font-mono text-lg font-bold tracking-widest">{roomId}</code>
+              </div>
+              <button type="button" className="ds-button ds-primary" onClick={() => switchTo('invite')}>
+                <Plus size={19} aria-hidden /> Invite
+              </button>
+            </div>
+            <section aria-label="Filter rolls by player">
+              <h3 className="ds-label">Filter rolls by player</h3>
+              <ul className="grid grid-cols-1 gap-2">
+                {Array.from(players.values()).sort((a, b) => Number(b.id === hostId) - Number(a.id === hostId)).map(player => (
+                  <PlayerRow key={player.id} player={player} onClose={onClose} />
+                ))}
+              </ul>
+              {!players.size && <p role="status">Waiting for players…</p>}
+            </section>
+            <RoomSettings />
+            {leave}
+          </>
+        )}
+      </div>
+    </BottomSheet>
+  )
+}
+
+function PlayerRow({ player, onClose }: { player: PlayerInfo; onClose: () => void }) {
+  const { id, displayName } = player
+  const local = useMultiplayerStore(s => s.localPlayerId === id)
+  const host = useMultiplayerStore(s => s.hostId === id)
+  const roller = useMultiplayerStore(s => getRoller(s.roomSettings) === id)
+  const selected = useMultiplayerStore(s => s.selectedPlayerId === id)
+  const select = useMultiplayerStore(s => s.setSelectedPlayerId)
+  const canManage = useMultiplayerStore(s => s.isHost)
+  const setRoller = useMultiplayerStore(s => s.setRoller)
+  const removePlayer = useMultiplayerStore(s => s.removePlayer)
+  const [expanded, setExpanded] = useState(false)
+  const offline = !local && player.connected === false
+  const indicator = connectionIndicator(offline ? 'disconnected' : 'connected')
+
+  return (
+    <li className="min-w-0">
+      <div className="flex items-center gap-2">
+        <button type="button" className={`ds-button min-w-0 flex-1 ${selected ? 'ds-light' : 'ds-outline'}`}
+          aria-label={`Filter by ${displayName}${host ? ', host' : ''}${local ? ' (you)' : ''}${roller ? ', rolling for the table' : ''}, ${indicator.label}`}
+          aria-pressed={selected} onClick={() => { select(id); onClose() }}>
+          <span aria-hidden className="h-5 w-5 shrink-0 rounded-full border-2 border-current" style={{ backgroundColor: player.color }} />
+          <span className="min-w-0 flex-1 text-left">
+            <bdi className="block truncate">{displayName}</bdi>
+            <span className="flex flex-wrap items-center gap-x-2 whitespace-normal text-xs leading-4">
+              {local && <span>(You)</span>}
+              {host && <span className="inline-flex items-center gap-1"><Crown size={14} role="img" aria-label="Host" />Host</span>}
+              {roller && <span className="inline-flex items-center gap-1"><Dices size={14} role="img" aria-label="Rolling for the table" />Roller</span>}
+              {offline && <span>Disconnected</span>}
+            </span>
+          </span>
+          {selected && <Check size={17} className="shrink-0" aria-hidden />}
+          <span role="img" aria-label={indicator.label} className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: indicator.color }} />
+        </button>
+        {canManage && (
+          <button type="button" className="ds-button min-w-11" aria-label={`Manage ${displayName}`}
+            aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+            <Ellipsis size={20} aria-hidden />
+          </button>
+        )}
+      </div>
+      {canManage && expanded && (
+        <div className="ds-inset mt-2 grid grid-cols-1 gap-2 p-2">
+          <bdi className="break-words px-2 text-sm font-semibold">{displayName}</bdi>
+          <p className="px-2 text-sm text-theme-text-secondary">The roller controls everyone’s dice.</p>
+          <button type="button" className="ds-button" data-testid={`roller-toggle-${id}`}
+            aria-label={roller ? `Revoke roller from ${displayName}` : `Make ${displayName} the roller`}
+            aria-pressed={roller} onClick={() => setRoller(roller ? null : id)}>
+            <Dices size={18} aria-hidden /> {roller ? 'Revoke roller' : 'Make roller'}
+          </button>
+          {!local && (
+            <button type="button" className="ds-button ds-quiet" data-testid={`remove-player-${id}`}
+              aria-label={`Remove ${displayName} from room`} onClick={() => removePlayer(id)}>
+              Remove from room
+            </button>
           )}
-        </motion.div>
+        </div>
       )}
-    </AnimatePresence>
+    </li>
+  )
+}
+
+function RoomSettings() {
+  const isHost = useMultiplayerStore(s => s.isHost)
+  const settings = useMultiplayerStore(s => s.roomSettings)
+  const setMotionControl = useMultiplayerStore(s => s.setMotionControl)
+  const setRoomTheme = useMultiplayerStore(s => s.setRoomTheme)
+  const setVisibility = useMultiplayerStore(s => s.setVisibility)
+  const setRoomName = useMultiplayerStore(s => s.setRoomName)
+  const motion = getMotionControl(settings)
+  const listed = isRoomPublic(settings)
+  const name = getRoomName(settings) ?? ''
+  const [expanded, setExpanded] = useState(false)
+
+  return (
+    <div>
+      <button type="button" className="ds-button ds-outline w-full" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+        {isHost ? 'Host settings' : 'Room settings'}
+        <ChevronDown aria-hidden size={18} className={expanded ? 'rotate-180' : ''} />
+      </button>
+      {expanded && (
+        <div className="mt-4 grid grid-cols-1 gap-5">
+          <section data-testid="room-visibility">
+            <h3 className="ds-label">Room visibility</h3>
+            <div role="radiogroup" aria-label="Room visibility" className="grid grid-cols-2 gap-2">
+              {(['unlisted', 'public'] as const).map(mode => {
+                const active = listed === (mode === 'public')
+                return (
+                  <button key={mode} type="button" role="radio" aria-checked={active} disabled={!isHost}
+                    data-testid={`visibility-${mode}`} className={`ds-button ${active ? 'ds-light' : ''}`}
+                    onClick={() => setVisibility(mode)}>
+                    {active && <Check size={16} aria-hidden />} {mode === 'public' ? 'Public' : 'Unlisted'}
+                  </button>
+                )
+              })}
+            </div>
+            <p className="mt-3 text-sm text-theme-text-secondary">
+              {listed ? 'Anyone can find and join this room.' : 'Only people with the link or code can join.'}
+            </p>
+            {listed && (isHost ? (
+              <label className="mt-3 block">
+                <span className="ds-label">Public room name</span>
+                <input key={name} className="ds-field" defaultValue={name} maxLength={ROOM_NAME_MAX_LEN}
+                  data-testid="room-name-input" onBlur={event => {
+                    const draft = event.currentTarget.value.trim()
+                    if (draft !== name) setRoomName(draft)
+                  }} onKeyDown={event => {
+                    if (event.key === 'Enter' && !event.nativeEvent.isComposing) event.currentTarget.blur()
+                  }} />
+              </label>
+            ) : name && <p className="mt-2 break-words font-semibold">{name}</p>)}
+          </section>
+          <RoomSizeControl disabled={!isHost} />
+          <section data-testid="motion-control">
+            <h3 className="ds-label">Shake to roll</h3>
+            <div role="radiogroup" aria-label="Room motion mode" className="flex flex-wrap gap-2">
+              {MOTION_CONTROL_OPTIONS.map(mode => (
+                <button key={mode} type="button" role="radio" aria-checked={mode === motion} disabled={!isHost}
+                  className={`ds-button grow ${mode === motion ? 'ds-light' : ''}`}
+                  title={MOTION_CONTROL_DESCRIPTIONS[mode]} onClick={() => setMotionControl(mode)}>
+                  {mode === motion && <Check size={16} aria-hidden />} {MOTION_CONTROL_LABELS[mode]}
+                </button>
+              ))}
+            </div>
+            <p className="mt-3 text-sm text-theme-text-secondary">{MOTION_CONTROL_DESCRIPTIONS[motion]}</p>
+          </section>
+          <section data-testid="room-theme-control">
+            <h3 className="ds-label">Room theme</h3>
+            <RoomThemePicker value={getRoomThemeId(settings)} onChange={setRoomTheme} disabled={!isHost} />
+            <p className="mt-2 text-sm text-theme-text-secondary">Each player keeps their own dice skins.</p>
+          </section>
+        </div>
+      )}
+    </div>
   )
 }

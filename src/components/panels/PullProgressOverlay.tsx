@@ -98,7 +98,7 @@ export function PullProgressOverlay({
         tabIndex={-1}
         className="w-full max-w-md text-center"
       >
-        <h2 id="pull-progress-title" className="text-2xl font-bold">
+        <h2 id="pull-progress-title" className="ds-title">
           {mode === 'sealing'
             ? 'Sealing your pull…'
             : mode === 'restoring'
@@ -119,11 +119,7 @@ export function PullProgressOverlay({
           <div className="mt-6 grid gap-3">
             <button
               type="button"
-              className="min-h-11 rounded-md px-4 font-bold"
-              style={{
-                color: 'var(--color-on-accent)',
-                backgroundColor: 'var(--color-accent)',
-              }}
+              className="ds-button ds-primary"
               onClick={onRevealNow}
               disabled={cancelling}
             >
@@ -131,7 +127,7 @@ export function PullProgressOverlay({
             </button>
             <button
               type="button"
-              className="min-h-11 px-4"
+              className="ds-button ds-quiet"
               onClick={onCancel}
               disabled={cancelling}
             >

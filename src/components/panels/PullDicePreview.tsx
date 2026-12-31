@@ -13,6 +13,9 @@ interface PullDicePreviewProps {
   onSelect?: (die: InventoryDie) => void
 }
 
+/** Drawn over the dice canvas. Narrow phones get four tiles to a row, so the longest rarity fits in a wide typeface. */
+const TAG = 'absolute left-1/2 z-20 w-max max-w-full -translate-x-1/2 truncate rounded-sm bg-theme-bg px-0.5 text-[9px]'
+
 /**
  * One pooled WebGL canvas serves the visible pull result cells. Low-tier
  * devices use catalog thumbnails (or a quiet text fallback) and never stand up
@@ -45,7 +48,7 @@ export function PullDicePreview({
       ref={hostRef}
       className={mode === 'hero'
         ? 'relative h-full min-h-[220px] w-full overflow-hidden'
-        : 'relative grid w-full grid-cols-5 gap-2'}
+        : 'relative grid w-full grid-cols-4 gap-2 min-[380px]:grid-cols-5'}
       data-preview-mode={staticFallback ? 'static' : 'pooled-mesh'}
       data-preview-lod={lod.debugLabel}
     >
@@ -67,12 +70,8 @@ export function PullDicePreview({
             }}
             className={mode === 'hero'
               ? 'relative h-full min-h-[220px] w-full'
-              : 'relative aspect-square min-h-11 overflow-hidden rounded-md'}
-            style={{
-              border: mode === 'grid'
-                ? `1px solid ${getRarityColor(die.rarity, currentTheme)}`
-                : undefined,
-            }}
+              : 'relative aspect-square min-h-11 overflow-hidden rounded-md border'}
+            style={mode === 'grid' ? { borderColor: getRarityColor(die.rarity, currentTheme) } : undefined}
           >
             {staticFallback && die.customAsset?.thumbnailUrl ? (
               <img
@@ -83,31 +82,16 @@ export function PullDicePreview({
             ) : staticFallback ? (
               <span
                 aria-hidden="true"
-                className="flex h-full w-full items-center justify-center font-mono text-sm font-bold uppercase"
-                style={{
-                  color: 'var(--color-text-secondary)',
-                  border: '1px solid var(--color-text-muted)',
-                }}
+                className={`flex h-full w-full justify-center font-mono text-sm font-bold uppercase leading-none text-theme-text-secondary ${mode === 'grid' ? 'items-end pb-4' : 'items-center'}`}
               >
                 {die.type}
               </span>
             ) : null}
             {label && (
-              <span
-                className="absolute left-1 top-1 rounded-sm px-1.5 py-0.5 text-[10px] font-bold uppercase"
-                style={{
-                  color: 'var(--color-text-primary)',
-                  backgroundColor: 'var(--color-background)',
-                }}
-              >
-                {label}
-              </span>
+              <span className={`${TAG} top-1 font-bold text-theme-text`}>{label}</span>
             )}
             {mode === 'grid' && (
-              <span
-                className="absolute bottom-0.5 right-0.5 max-w-[90%] truncate px-1 text-[8px] font-semibold uppercase"
-                style={{ color: getRarityColor(die.rarity, currentTheme) }}
-              >
+              <span className={`${TAG} bottom-1 font-semibold capitalize text-theme-text-secondary`}>
                 {die.rarity}
               </span>
             )}
