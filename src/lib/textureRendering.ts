@@ -6,6 +6,7 @@ import {
   BASIC_GLYPH_STYLE,
   EMBOSSED_GLYPH_STYLE,
   drawFaceGlyph,
+  fillNumeral,
   type FaceGlyphStyle,
 } from './faceRenderers/glyphStyle'
 
@@ -127,7 +128,7 @@ export const renderSimpleNumber: FaceRenderer = (
   ctx.font = `bold ${canvasSize * 0.45}px Arial`
   ctx.textAlign = 'center'
   ctx.textBaseline = 'middle'
-  ctx.fillText(faceValue.toString(), canvasSize / 2, canvasSize / 2)
+  fillNumeral(ctx, faceValue.toString(), canvasSize / 2, canvasSize / 2, canvasSize * 0.45)
 }
 
 /**
@@ -215,7 +216,7 @@ export const renderBorderedNumber: FaceRenderer = (
   ctx.font = `bold ${canvasSize * 0.5}px Arial`
   ctx.textAlign = 'center'
   ctx.textBaseline = 'middle'
-  ctx.fillText(faceValue.toString(), canvasSize / 2, canvasSize / 2)
+  fillNumeral(ctx, faceValue.toString(), canvasSize / 2, canvasSize / 2, canvasSize * 0.5)
 }
 
 /**

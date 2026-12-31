@@ -28,6 +28,7 @@ function createMockContext(): CanvasRenderingContext2D {
     strokeStyle: '',
     lineWidth: 0,
     strokeText: vi.fn(),
+    strokeRect: vi.fn(),
     shadowColor: '',
     shadowBlur: 0,
     shadowOffsetX: 0,

@@ -62,6 +62,30 @@ export const BASIC_GLYPH_STYLE: FaceGlyphStyle = {
 }
 
 /**
+ * Bar under a lone 6 or 9, which are the same shape upside down. Longer labels such
+ * as 16 or the tens die's 60 already read only one way. Edges are fractions of the
+ * font size, measured from the middle of the numeral.
+ */
+function underline(text: string, x: number, y: number, fontSize: number): [number, number, number, number] | null {
+  if (text !== '6' && text !== '9') return null
+  return [x - fontSize * 0.26, y + fontSize * 0.44, fontSize * 0.52, fontSize * 0.075]
+}
+
+/** `ctx.fillText` for a die face, with the underline a 6 or 9 needs. */
+export function fillNumeral(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, fontSize: number): void {
+  ctx.fillText(text, x, y)
+  const bar = underline(text, x, y, fontSize)
+  if (bar) ctx.fillRect(...bar)
+}
+
+/** `ctx.strokeText` for a die face, with the underline a 6 or 9 needs. */
+export function strokeNumeral(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, fontSize: number): void {
+  ctx.strokeText(text, x, y)
+  const bar = underline(text, x, y, fontSize)
+  if (bar) ctx.strokeRect(...bar)
+}
+
+/**
  * Paint one numeral at `(x, y)`.
  *
  * Sets the font itself so a caller only has to decide the size, and always
@@ -90,7 +114,7 @@ export function drawFaceGlyph(
   if (style.stroke) {
     ctx.strokeStyle = style.stroke.color
     ctx.lineWidth = fontSize * style.stroke.widthScale
-    ctx.strokeText(text, x, y)
+    strokeNumeral(ctx, text, x, y, fontSize)
   }
 
   // Cleared before the fill so the shadow sits behind the outline only, and so
@@ -101,5 +125,5 @@ export function drawFaceGlyph(
   ctx.shadowOffsetY = 0
 
   ctx.fillStyle = style.fill
-  ctx.fillText(text, x, y)
+  fillNumeral(ctx, text, x, y, fontSize)
 }

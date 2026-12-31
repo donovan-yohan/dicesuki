@@ -11,6 +11,7 @@
  */
 
 import type { FaceRenderer } from '../textureRendering'
+import { fillNumeral, strokeNumeral } from './glyphStyle'
 import { drawEquilateralTriangle } from './shapes'
 
 /** Deterministic 0..1 from a face value + salt (stable pattern per face). */
@@ -57,9 +58,9 @@ export const renderTieDyeD20: FaceRenderer = (ctx, faceValue, canvasSize) => {
   ctx.lineJoin = 'round'
   ctx.strokeStyle = 'rgba(255,255,255,0.9)'
   ctx.lineWidth = fontSize * 0.14
-  ctx.strokeText(faceValue.toString(), centerX, triangleCentroidY)
+  strokeNumeral(ctx, faceValue.toString(), centerX, triangleCentroidY, fontSize)
   ctx.fillStyle = '#241a33'
-  ctx.fillText(faceValue.toString(), centerX, triangleCentroidY)
+  fillNumeral(ctx, faceValue.toString(), centerX, triangleCentroidY, fontSize)
 }
 
 /**
@@ -90,7 +91,7 @@ export const renderMetalMaskD20: FaceRenderer = (ctx, faceValue, canvasSize) => 
   // Slightly fatten via stroke so the matte covers the number's antialiased edge.
   ctx.strokeStyle = 'rgb(0, 235, 0)' // G≈0.92 roughness, B=0 metalness
   ctx.lineWidth = fontSize * 0.16
-  ctx.strokeText(faceValue.toString(), centerX, triangleCentroidY)
+  strokeNumeral(ctx, faceValue.toString(), centerX, triangleCentroidY, fontSize)
   ctx.fillStyle = 'rgb(0, 235, 0)'
-  ctx.fillText(faceValue.toString(), centerX, triangleCentroidY)
+  fillNumeral(ctx, faceValue.toString(), centerX, triangleCentroidY, fontSize)
 }
