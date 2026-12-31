@@ -1,27 +1,11 @@
 import { expect, test, type Page } from '@playwright/test'
-
-/**
- * Roll builder behaviour and geometry, measured in a real browser.
- *
- * jsdom has no layout engine and no real focus/paint, so the assertions that
- * depend on either live here: the two-column desktop split with its sticky
- * summary column, the centred desktop sheet, the mobile single-column stack,
- * and that the roll name/description actually render field chrome and a focus
- * ring (they previously referenced undefined CSS variables and rendered no
- * border at all). The notation, capacity and validation checks are repeated
- * against the real DOM because they are the slice's user-visible contract.
- *
- * Manual run: `npm run test:e2e:roll-builder`
- */
+import { watchStoreUrls } from './loadedStore'
 
 const VIEWPORTS = [
   { label: '360x640', width: 360, height: 640, desktop: false },
   { label: '390x844', width: 390, height: 844, desktop: false },
   { label: '1280x800', width: 1280, height: 800, desktop: true },
 ] as const
-
-/** max-w-5xl, the desktop cap applied to the saved-rolls sheet. */
-const DESKTOP_SHEET_MAX_WIDTH = 1024
 
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => window.localStorage.clear())
@@ -37,19 +21,9 @@ async function openBuilder(page: Page) {
     'true',
     { timeout: 60_000 },
   )
-  await page.getByRole('button', { name: 'My Dice Rolls' }).click()
-  await page.getByRole('button', { name: /Create New Roll/i }).click()
-  await expect(page.getByLabel('Roll name')).toBeVisible()
-}
-
-/** Scroll the builder's own scroll container to a known offset. */
-function scrollBuilder(page: Page, top: number) {
-  return page.getByTestId('roll-builder-compose-column').evaluate((el, y) => {
-    let parent = el.parentElement
-    while (parent && parent.scrollHeight <= parent.clientHeight) parent = parent.parentElement
-    if (parent) parent.scrollTop = y
-    return parent ? parent.scrollTop : -1
-  }, top)
+  await page.getByRole('button', { name: 'Saved rolls' }).click()
+  await page.getByRole('button', { name: 'New roll', exact: true }).click()
+  await expect(page.getByRole('group', { name: 'Roll formula' })).toBeVisible()
 }
 
 for (const viewport of VIEWPORTS) {
@@ -59,6 +33,62 @@ for (const viewport of VIEWPORTS) {
     test('builds a roll with real fields, free counts and a hard dice cap', async ({ page }) => {
       test.setTimeout(180_000)
       await openBuilder(page)
+
+      const saveButton = page.getByRole('button', { name: 'Save roll', exact: true })
+      const roll = page.getByRole('button', { name: 'Roll now' })
+      await expect(saveButton).toBeDisabled()
+      await expect(roll).toBeDisabled()
+      await expect(page.getByText('Choose a die', { exact: true })).toBeVisible()
+
+      const press = async (...names: string[]) => {
+        for (const name of names) await page.getByRole('button', { name, exact: true }).click()
+      }
+      // ── A count, a die and a bonus on each one, typed the way they read ──
+      await press('Numbers', '4', 'Dice', 'Add 1 D4 die')
+      await expect(page.getByRole('button', { name: 'Select 4d4' })).toBeVisible()
+      await press('Clear', 'Numbers', '4', 'Open bracket', 'Dice', 'Add 1 D4 die', 'Add', 'Numbers', '1', 'Close bracket')
+      await expect(page.getByText('Range: 8 - 20')).toBeVisible()
+
+      // ── The room dice cap ───────────────────────────────────────────────
+      await press('Clear', '3', '1', 'Dice', 'Add 1 D4 die')
+      const capacityError = page.getByTestId('roll-capacity-error')
+      await expect(capacityError).toContainText('Rolls are limited to 30 dice')
+      await expect(capacityError).toContainText('This roll uses 31')
+      await expect(saveButton).toBeDisabled()
+
+      // Back under the cap re-enables saving
+      await press('One fewer die')
+      await expect(capacityError).toHaveCount(0)
+      await expect(saveButton).toBeEnabled()
+
+      const formula = page.getByRole('group', { name: 'Roll formula' })
+      await expect(formula.getByRole('button', { name: 'Select 30d4' })).toBeVisible()
+      await expect(page.getByText('Range: 30 - 120')).toBeVisible()
+      await expect(roll).toBeEnabled()
+
+      // The compact calculator stacks the preview, keys and actions in one sheet.
+      const dialog = page.getByRole('dialog')
+      const sheet = (await dialog.boundingBox())!
+      const preview = (await formula.boundingBox())!
+      const key = (await page.getByRole('button', { name: 'Add 1 D4 die' }).boundingBox())!
+      const save = (await saveButton.boundingBox())!
+      expect(key.y).toBeGreaterThanOrEqual(preview.y + preview.height)
+      expect(save.y).toBeGreaterThanOrEqual(key.y + key.height)
+      expect(sheet.x + sheet.width).toBeLessThanOrEqual(viewport.width + 1)
+      if (viewport.desktop) {
+        expect(sheet.width).toBeCloseTo(456, 0)
+        expect(sheet.x).toBeGreaterThan(viewport.width / 2)
+      } else {
+        expect(sheet.x).toBeCloseTo(0, 0)
+        expect(sheet.width).toBeCloseTo(viewport.width, 0)
+      }
+      const content = dialog.locator('[data-sheet-content]')
+      expect(await content.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1)
+      await saveButton.scrollIntoViewIfNeeded()
+      await expect(saveButton).toBeInViewport({ ratio: 1 })
+      await expect(roll).toBeInViewport({ ratio: 1 })
+      await saveButton.click()
 
       // ── The name/description fields render as fields ────────────────────
       const nameField = page.getByLabel('Roll name')
@@ -75,7 +105,7 @@ for (const viewport of VIEWPORTS) {
       expect(chrome.background).not.toBe('rgba(0, 0, 0, 0)')
 
       const descriptionField = page.getByLabel('Description')
-      expect(await descriptionField.evaluate((el) => el.tagName)).toBe('TEXTAREA')
+      await expect(descriptionField).toBeEditable()
 
       // Focus produces a visible ring
       await nameField.focus()
@@ -89,92 +119,23 @@ for (const viewport of VIEWPORTS) {
       // ── Inline validation replaces alert() ──────────────────────────────
       let alerted = false
       page.on('dialog', async (dialog) => { alerted = true; await dialog.dismiss() })
-      await nameField.blur()
-      await expect(page.getByText('Roll name is required')).toBeVisible()
+      await nameField.press('Tab')
+      await expect(descriptionField).toBeFocused()
+      await expect(page.getByText('Enter a roll name.')).toBeVisible()
       await expect(nameField).toHaveAttribute('aria-invalid', 'true')
-      await expect(page.getByText(/Add at least one die/i)).toBeVisible()
       await expect(page.getByRole('button', { name: /Save Roll/i })).toBeDisabled()
 
       await nameField.fill('Verification roll')
 
-      // ── Free dice count, committed on blur ──────────────────────────────
-      await page.getByRole('button', { name: 'Add 1 D4 die' }).click()
-      const quantity = page.getByRole('textbox', { name: 'D4 quantity', exact: true })
-      await quantity.fill('5')
-      await quantity.blur()
-      await expect(page.getByText('5d4').first()).toBeVisible()
-
-      // The superseded discrete quantity buttons are gone
-      await expect(page.getByRole('button', { name: 'Set D4 quantity to 8' })).toHaveCount(0)
-
-      // ── Notation: count outside, die inside the parens ──────────────────
-      await quantity.fill('4')
-      await quantity.blur()
-      const bonus = page.getByRole('spinbutton', { name: 'D4 bonus per die', exact: true })
-      await bonus.fill('1')
-      await expect(page.getByText('4(d4+1)').first()).toBeVisible()
-      await bonus.fill('-1')
-      await expect(page.getByText('4(d4-1)').first()).toBeVisible()
-      await bonus.fill('0')
-      await expect(page.getByText('4d4').first()).toBeVisible()
-
-      // ── Layout ──────────────────────────────────────────────────────────
-      await scrollBuilder(page, 0)
-      const compose = (await page.getByTestId('roll-builder-compose-column').boundingBox())!
-      const summary = (await page.getByTestId('roll-builder-summary-column').boundingBox())!
-      const sheet = (await page.getByRole('dialog').boundingBox())!
-
-      if (viewport.desktop) {
-        // Two columns, side by side, tops aligned
-        expect(summary.x).toBeGreaterThanOrEqual(compose.x + compose.width - 1)
-        expect(Math.abs(summary.y - compose.y)).toBeLessThan(40)
-
-        // Sheet is width-capped and centred
-        expect(sheet.width).toBeLessThanOrEqual(DESKTOP_SHEET_MAX_WIDTH + 1)
-        expect(Math.abs((sheet.x + sheet.width / 2) - viewport.width / 2)).toBeLessThan(2)
-
-        // The summary column stays pinned while the entries scroll
-        expect(await scrollBuilder(page, 400)).toBeGreaterThan(0)
-        const composeScrolled = (await page.getByTestId('roll-builder-compose-column').boundingBox())!
-        const summaryScrolled = (await page.getByTestId('roll-builder-summary-column').boundingBox())!
-        expect(compose.y - composeScrolled.y).toBeGreaterThan(100)
-        expect(Math.abs(summaryScrolled.y - summary.y)).toBeLessThan(4)
-        await scrollBuilder(page, 0)
-      } else {
-        // Single column, stacked, full-bleed sheet
-        expect(summary.y).toBeGreaterThanOrEqual(compose.y + compose.height - 1)
-        expect(sheet.x).toBe(0)
-        expect(sheet.width).toBeCloseTo(viewport.width, 0)
-      }
-
-      // Never scrolls sideways
-      const overflow = await page.evaluate(() => ({
-        scrollWidth: document.documentElement.scrollWidth,
-        innerWidth: window.innerWidth,
-      }))
-      expect(overflow.scrollWidth).toBeLessThanOrEqual(overflow.innerWidth + 1)
-
-      // ── The room dice cap ───────────────────────────────────────────────
-      await quantity.fill('31')
-      await quantity.blur()
-      const capacityError = page.getByTestId('roll-capacity-error')
-      await expect(capacityError).toContainText('Rolls are limited to 30 dice')
-      await expect(capacityError).toContainText('This roll uses 31')
-      await expect(quantity).toHaveAttribute('aria-invalid', 'true')
-      const saveButton = page.getByRole('button', { name: /Save Roll/i })
-      await expect(saveButton).toBeDisabled()
-
-      // Back under the cap re-enables saving
-      await quantity.fill('30')
-      await quantity.blur()
-      await expect(capacityError).toHaveCount(0)
+      await descriptionField.fill('Thirty four-sided dice')
       await expect(saveButton).toBeEnabled()
-
       expect(alerted).toBe(false)
 
       // Saving returns to the list
       await saveButton.click()
-      await expect(page.getByText('Verification roll')).toBeVisible()
+      await expect(page.getByRole('heading', { name: 'Verification roll' })).toBeVisible()
+      await expect(page.getByText('Thirty four-sided dice')).toBeVisible()
+      await expect(page.getByText('30d4', { exact: true })).toBeVisible()
     })
   })
 }
@@ -220,8 +181,8 @@ test.describe('owned dice safety at 1280x800', () => {
 
   test('keeps an owned die while a multi-digit count is typed', async ({ page }) => {
     test.setTimeout(180_000)
+    const storeUrl = watchStoreUrls(page)
     await openBuilder(page)
-    await page.getByLabel('Roll name').fill('Owned die growth')
 
     // Arrange — an entry backed by a real owned die. Owned dice are chosen in
     // the per-entry picker now; the builder no longer carries a standing grid.
@@ -234,19 +195,92 @@ test.describe('owned dice safety at 1280x800', () => {
     await ownedTile.click()
     await picker.getByRole('button', { name: 'Done' }).click()
 
-    const entryCard = page.getByText('[1 specific]').first()
-    await expect(entryCard).toBeVisible()
+    const trigger = page.getByTestId('dice-entry-picker-trigger')
+    await expect(trigger).toBeFocused()
+    await expect(trigger).toContainText(dieName)
 
-    // Act — type "12"; the intermediate "1" must not truncate the sources
-    const quantity = page.getByRole('textbox', { name: /quantity$/ }).first()
-    await quantity.click()
-    await quantity.press('Control+a')
-    await quantity.pressSequentially('12', { delay: 40 })
-    await quantity.blur()
+    // Act — type "12" over the die; passing through "1" must not lose the pin
+    for (const name of ['Select 1d20', 'Numbers', '1', '2']) await page.getByRole('button', { name, exact: true }).click()
 
     // Assert — still one specific owned die, now padded with generic dice
-    await expect(page.getByText(/^12d\d+ \[1 specific\]$/).first()).toBeVisible()
-    await expect(page.getByText(dieName).first()).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Select 12d20' })).toBeVisible()
     await expect(page.getByText(/Removed from this roll/)).toHaveCount(0)
+    await expect(trigger).toContainText(`${dieName}, 11 auto`)
+    const save = page.getByRole('button', { name: 'Save roll', exact: true })
+    await save.click()
+    await page.getByLabel('Roll name').fill('Owned die growth')
+    await save.click()
+    await page.getByRole('button', { name: 'Roll Owned die growth' }).click()
+    await expect(page.getByTestId('solo-room')).toHaveAttribute('data-room-dice-count', '12')
+    const chips = page.getByTestId('result-type-chip')
+    await expect(chips).toHaveText(/^12 D20\d+$/, { timeout: 60_000 })
+    const ownedIds = await page.evaluate(async path => {
+      const { useMultiplayerStore } = await import(path)
+      const ids: string[] = []
+      for (const die of useMultiplayerStore.getState().dice.values()) {
+        if (die.presentation?.inventoryDieId) ids.push(die.presentation.inventoryDieId)
+      }
+      return ids
+    }, storeUrl('useMultiplayerStore'))
+    expect(ownedIds).toEqual(['die_owned_d20_1'])
+
+    // The result ticket must reopen the actual recipe, including its pin.
+    const ticket = page.getByTestId('edit-table-roll')
+    await expect(ticket).toHaveAccessibleName(/^Edit roll: Owned die growth, total \d+$/)
+    await ticket.click()
+    await expect(trigger).toContainText(`${dieName}, 11 auto`)
+    for (const name of ['Add', 'Numbers', '3', 'Select 12d20', 'Open bracket', 'Close bracket', 'Multiply', '2']) {
+      await page.getByRole('button', { name, exact: true }).click()
+    }
+    await expect(page.getByText('Range: 30 - 486')).toBeVisible()
+    await page.getByRole('button', { name: 'Roll now' }).click()
+    await expect(ticket).toHaveAccessibleName(/^Edit roll: Owned die growth \(edited\), total \d+$/, { timeout: 60_000 })
+    await expect(chips).toHaveText(/^12 D20\d+$/)
+    const score = (Number(await chips.locator('strong').innerText()) + 3) * 2
+    await expect(page.getByTestId('roll-grand-total')).toHaveText(String(score))
+    await page.getByRole('button', { name: 'Roll History' }).click()
+    const history = page.getByTestId('history-roll')
+    await expect(history).toHaveCount(2)
+    await expect(history.first().getByTestId('history-total')).toHaveText(String(score))
   })
 })
+
+for (const [width, height] of [[320, 568], [390, 844], [667, 375], [1280, 800]]) {
+  test(`the calculator holds still at ${width}x${height}, whatever is typed`, async ({ page }) => {
+    test.setTimeout(120_000)
+    await page.setViewportSize({ width, height })
+    await openBuilder(page)
+    const press = async (...names: string[]) => {
+      for (const name of names) await page.getByRole('button', { name, exact: true }).click()
+    }
+    const measure = () => page.evaluate(() => ['[role=dialog]', '.term-strip', '.roll-source', '.roll-pad', '.pad-pages', '.pad-clear', '.roll-commit'].map(part => {
+      const { x, y, width, height } = document.querySelector(part)!.getBoundingClientRect()
+      return [part, x, y, width, height].join(' ')
+    }))
+    // Wait for the sheet to finish sliding in.
+    await expect.poll(() => page.evaluate(() => document.querySelector('[role=dialog]')!.getBoundingClientRect().bottom - innerHeight)).toBe(0)
+    const settled = await measure()
+
+    const steps = [
+      ['Numbers', '2'], ['Open bracket'], ['Dice', 'Add 1 D20 die'], ['Add', 'Numbers', '1'], ['Close bracket'], ['Rules'], ['Reroll ≤', 'At least'],
+      ['Dice', 'Add', 'Add 1 D4 die', 'Add 1 D6 die', 'Add 1 D8 die', 'Add 1 D12 die', 'Add 1 D100 roll'], ['Numbers', 'Select 1d6', '9', '9'], ['Clear'],
+    ]
+    for (const step of steps) {
+      await press(...step)
+      expect(await measure(), step.join(', ')).toEqual(settled)
+    }
+    // Every key on every page can be hit without scrolling, from the moment the page is chosen.
+    await press('Dice', 'Add 1 D6 die')
+    for (const name of ['Numbers', 'Dice', 'Rules']) {
+      expect(await page.evaluate(async page => {
+        document.querySelector<HTMLElement>(`.pad-pages [aria-label="${page}"]`)!.click()
+        await Promise.resolve()
+        return [...document.querySelectorAll('.roll-calculator button')].filter(button => {
+          if (button.closest('[inert]')) return false
+          const box = button.getBoundingClientRect()
+          return !button.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2))
+        }).map(button => button.getAttribute('aria-label') ?? button.textContent)
+      }, name), name).toEqual([])
+    }
+  })
+}

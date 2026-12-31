@@ -10,9 +10,9 @@ import {
   DiceEntry,
   KeepMode,
   SavedRoll,
-  QuickPreset,
 } from '../types/savedRolls'
 import { getDiceEntrySourceQuantity, getSpecificDieIds } from './rollSources'
+import { copiesAt, evaluateFormula, formatTokens, formulaError, isGroup, tokensForRoll } from './rollFormula'
 import { isPercentileEntry, PERCENTILE_MAX, PERCENTILE_MIN } from './percentileRolls'
 
 /**
@@ -43,21 +43,20 @@ export function getDieMin(type: DiceShape): number {
   return 1
 }
 
-/**
- * Max value contributed by ONE die of this entry. A percentile entry is a
- * tens+ones pair combined into a single 1–100 result, so it is 100 — not the
- * 90 ceiling of its tens half.
- */
-export function getEntryMax(entry: DiceEntry): number {
-  return isPercentileEntry(entry) ? PERCENTILE_MAX : getDieMax(entry.type)
+type FaceRule = Pick<DiceEntry, 'type' | 'percentile' | 'd10ZeroIsTen'>
+
+// Standalone table d10s read 0–9. Creature rules can read zero as ten.
+// A percentile pair always scores as one 1–100 die, regardless of its halves.
+export function getEntryMax(entry: FaceRule): number {
+  if (entry.percentile) return PERCENTILE_MAX
+  if (entry.type === 'd10' && !entry.d10ZeroIsTen) return 9
+  return getDieMax(entry.type)
 }
 
-/**
- * Min value contributed by ONE die of this entry (1 for every die today,
- * including a percentile pair — `00 + 0` reads 100, and `00 + 1` reads 1).
- */
-export function getEntryMin(entry: DiceEntry): number {
-  return isPercentileEntry(entry) ? PERCENTILE_MIN : getDieMin(entry.type)
+export function getEntryMin(entry: FaceRule): number {
+  if (entry.percentile) return PERCENTILE_MIN
+  if (entry.type === 'd10tens' || (entry.type === 'd10' && !entry.d10ZeroIsTen)) return 0
+  return getDieMin(entry.type)
 }
 
 /**
@@ -65,60 +64,6 @@ export function getEntryMin(entry: DiceEntry): number {
  */
 export function isSuccessCountingRoll(roll: SavedRoll): boolean {
   return roll.dice.some((d) => d.countSuccesses !== undefined)
-}
-
-/**
- * Apply a quick preset to a dice entry
- */
-export function applyQuickPreset(entry: DiceEntry, preset: QuickPreset): DiceEntry {
-  switch (preset) {
-    case 'advantage':
-      return {
-        ...entry,
-        rollCount: 2,
-        quantity: 1,
-        keepMode: 'highest',
-      }
-
-    case 'disadvantage':
-      return {
-        ...entry,
-        rollCount: 2,
-        quantity: 1,
-        keepMode: 'lowest',
-      }
-
-    case 'gwf': // Great Weapon Fighting
-      return {
-        ...entry,
-        reroll: {
-          condition: 'lessOrEqual',
-          value: 2,
-          maxRerolls: 1,
-        },
-      }
-
-    case 'luck': // Halfling Luck
-      return {
-        ...entry,
-        reroll: {
-          condition: 'equals',
-          value: 1,
-          maxRerolls: 1,
-        },
-      }
-
-    case 'elvenAccuracy':
-      return {
-        ...entry,
-        rollCount: 3,
-        quantity: 1,
-        keepMode: 'highest',
-      }
-
-    default:
-      return entry
-  }
 }
 
 /**
@@ -170,7 +115,7 @@ const COMPARE_SYMBOLS: Record<CompareMode, string> = {
  * counting (` ≥5`) and finally the owned-dice tally (` [2 specific]`).
  * Min/max clamps stay out of the formula — they are a badge, not notation.
  */
-export function formatDiceEntry(entry: DiceEntry): string {
+export function formatDiceEntry(entry: DiceEntry, showSources = true): string {
   let text = ''
 
   // Quantity and die type
@@ -213,52 +158,30 @@ export function formatDiceEntry(entry: DiceEntry): string {
   }
 
   const specificDieCount = getSpecificDieIds(entry).length
-  if (specificDieCount > 0) {
+  if (showSources && specificDieCount > 0) {
     text += ` [${specificDieCount} specific]`
   }
 
   return text
 }
 
+/** One repeat's share of an entry, which is how it reads inside `2(1d20 + 1d6)`. */
+export function eachCopy(entry: DiceEntry, copies: number): DiceEntry {
+  return copies === 1 ? entry : { ...entry, quantity: entry.quantity / copies, rollCount: entry.rollCount && entry.rollCount / copies }
+}
+
 /**
  * Format a complete saved roll as readable text
  * Example: "2d6+1 + 1d20 + 4"
  */
-export function formatSavedRoll(roll: SavedRoll): string {
-  const parts: string[] = []
-
-  // Add each dice entry
-  for (const entry of roll.dice) {
-    parts.push(formatDiceEntry(entry))
-  }
-
-  // Add flat bonus (handle sign properly in join)
-  if (roll.flatBonus !== 0) {
-    if (roll.flatBonus > 0) {
-      parts.push(`${roll.flatBonus}`)
-    } else {
-      // Negative bonus - will be displayed as "- 4" instead of "+ -4"
-      parts.push(`${roll.flatBonus}`)
-    }
-  }
-
-  // Join with proper operators
-  if (parts.length === 0) return '0'
-  if (parts.length === 1) return parts[0]
-  
-  // Join all parts, handling negative numbers correctly
-  let result = parts[0]
-  for (let i = 1; i < parts.length; i++) {
-    const part = parts[i]
-    if (part.startsWith('-')) {
-      // Negative number: use minus operator
-      result += ` - ${part.substring(1)}`
-    } else {
-      // Positive number: use plus operator
-      result += ` + ${part}`
-    }
-  }
-  return result
+export function formatSavedRoll(roll: SavedRoll, showSources = true): string {
+  if (formulaError(roll)) return 'Check formula'
+  const tokens = tokensForRoll(roll)
+  const entries = new Map(roll.dice.map(entry => {
+    const at = tokens.findIndex(token => isGroup(token) && token.entryId === entry.id)
+    return [entry.id, formatDiceEntry(eachCopy(entry, copiesAt(tokens, at)), showSources)]
+  }))
+  return formatTokens(tokens, id => entries.get(id))
 }
 
 /**
@@ -307,8 +230,6 @@ export interface DiceRange {
  * Rerolling does not move either bound: it re-rolls within the same faces.
  */
 export function calculateDiceEntryRange(entry: DiceEntry): DiceRange {
-  // Per-ENTRY bounds, not per-shape: a percentile pair reads 1-100, not the
-  // 0-90 of its tens half.
   const dieMin = getEntryMin(entry)
   const dieMax = getEntryMax(entry)
   const quantity = getKeptDiceCount(entry)
@@ -347,6 +268,12 @@ export function calculateDiceEntryRange(entry: DiceEntry): DiceRange {
  * `SavedRoll.flatBonus` and `aggregateSavedRollPlan`.
  */
 export function calculateSavedRollRange(roll: SavedRoll): DiceRange {
+  if (roll.formula !== undefined) {
+    if (formulaError(roll)) return { min: 0, max: 0 }
+    const ranges = new Map(roll.dice.map(entry => [entry.id, calculateDiceEntryRange(entry)]))
+    const result = evaluateFormula(roll.formula, ranges, roll.flatBonus)
+    return Array.from(ranges.values()).some(range => range.open) ? { ...result, open: true } : result
+  }
   const includeFlatBonus = !isSuccessCountingRoll(roll)
   let min = includeFlatBonus ? roll.flatBonus : 0
   let max = includeFlatBonus ? roll.flatBonus : 0

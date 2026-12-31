@@ -6,14 +6,14 @@
 
 ## Context
 
-Dicesuki supports multiple visual themes as purchasable cosmetic skins. Themes affect the entire visual experience: UI colors and typography, dice materials and colors, 3D environment (floor, walls, lighting), and future assets (icons, sounds, backgrounds). Themes must be swappable at runtime without page reload, and users should be able to override specific aspects of a theme for mix-and-match customization.
+Dicesuki supports multiple visual themes as purchasable cosmetic skins. Themes affect the entire visual experience: UI colors and typography, dice materials and colors, 3D environment (floor, walls, lighting), and future assets (icons, sounds, backgrounds). Themes must be swappable at runtime without page reload, and a cosmetic should be able to restyle the interface of any theme.
 
 The theme system must cover:
-- **UI layer:** Colors, typography, spacing, border radius, shadows, gradients
+- **UI layer:** Colors, fonts, corners, borders, depth, shadows, icons
 - **3D dice:** Per-type default colors, material properties (roughness, metalness, emissive), numbering style
 - **3D environment:** Floor/wall/ceiling colors and materials, lighting setup, background/skybox
 - **Assets:** UI backgrounds, button assets, icon sets, sound effects (all nullable for progressive enhancement)
-- **User overrides:** Partial overrides on top of any base theme
+- **Cosmetics:** Partial restyles of the UI layer, worn over any theme
 
 ## Decision
 
@@ -29,9 +29,8 @@ Theme {
   // Design tokens
   tokens: {
     colors: ThemeColors        // UI color palette
-    typography: ThemeTypography // Font families, sizes, weights
-    spacing: ThemeSpacing      // Base spacing unit
-    effects: ThemeEffects      // Border radius, shadows, gradients
+    typography: ThemeTypography // Font families
+    effects: ThemeEffects      // Corners, border width, depth, table frame, shadows
   }
 
   // Asset references (all nullable)
@@ -58,25 +57,30 @@ Theme {
 ### Theme Application
 
 - `ThemeProvider` (React Context) MUST provide the active theme to the component tree
-- UI components SHOULD read theme tokens via the `useTheme()` hook
+- `interfaceVariables()` in `src/themes/interfaceVariables.ts` MUST be the only place that turns a theme into CSS variables. `src/table.css` derives every other shade, line and shadow from those
+- UI components MUST style themselves with the shared `ds-` classes or the Tailwind classes mapped to the theme, never with a literal color, border, corner, font or shadow. `src/themes/interfaceStyle.guard.test.ts` enforces this
+- Layout MUST NOT depend on a theme. Sizes and spacing are not tokens
 - 3D scene components MUST read dice and environment tokens from the active theme to configure materials, lighting, and geometry
 - Theme switching MUST NOT require a page reload
 
-### User Overrides
+### Cosmetics
 
-- `UserCustomization` allows partial overrides on dice, environment, and UI tokens
-- Overrides MUST be deep-merged with the base theme at the provider level
-- Override structure mirrors the theme structure using `Partial<>` types
+- A `Cosmetic` names only what it changes; `withCosmetic(theme, cosmetic)` returns a complete `Theme`. The three worlds are built this way, from `src/themes/worldCosmetics.json`
+- A cosmetic MUST NOT contain dice or environment tokens. Players bring their own dice, and the host chooses the room
+- Every theme a cosmetic can be worn over MUST still pass `auditTheme()`
+
+See [Cosmetics](../../guides/cosmetics.md) for each setting and how to add one.
 
 ### Current Themes
 
-| ID | Name | Category | Price |
-|----|------|----------|-------|
-| `default` | Classic Dice | modern | Free |
-| `fantasy-earth` | Fantasy Earth | fantasy | $2.99 |
-| `critter-forest` | Critter Forest | fantasy | $3.99 |
-| `dungeon-castle` | Dungeon Castle | fantasy | $3.99 |
-| `neon-cyber-city` | Neon Cyber City | sci-fi | $4.99 |
+| ID | Name | Price |
+|----|------|-------|
+| `default` | Classic Dice | Free |
+| `sunlit-glade-cel` | Sunlit Glade · Cel | Free |
+| `cyberpunk-cutline` | Cyberpunk · Cutline | Free |
+| `monster-dungeon` | Monster Dungeon | Free |
+
+Older ids still resolve to these through `LEGACY_THEME_IDS`.
 
 ## Alternatives Considered
 
@@ -93,7 +97,7 @@ Theme {
 - Single source of truth for all visual configuration across UI and 3D layers
 - TypeScript interfaces enforce completeness: every theme must define every token
 - Nullable asset fields enable progressive theme development (add icons/sounds later without breaking existing themes)
-- User override layer enables future mix-and-match customization (e.g., use Dungeon Castle dice colors with Fantasy Earth environment)
+- One partial format restyles any theme, so a new look does not need a new theme
 - Adding a new theme is a single object conforming to the `Theme` interface
 
 ### Negative / Considerations

@@ -69,6 +69,11 @@ export interface DiceEntry {
   quantity: number        // How many dice to KEEP in final result
   perDieBonus: number     // Applied to each die individually (e.g., +1 in "d6+1")
 
+  /** Use this free standard appearance for unpinned slots; omitted retains owned-first selection. */
+  standardThemeId?: string
+  /** Keep the source rule when a standalone d10 is copied from the Monster Manual. */
+  d10ZeroIsTen?: true
+
   // Roll Sources
   sources?: RollSource[]  // Omitted legacy entries are treated as anonymous quantity/skinId
 
@@ -108,6 +113,9 @@ export interface DiceEntry {
   percentile?: true
 }
 
+/** A dice term references one physical group, never a second copy of its sources. */
+export type RollToken = { entryId: string } | number | '+' | '-' | '*' | '(' | ')'
+
 /**
  * Complete saved roll configuration
  * Represents a saved "favorite" roll with metadata
@@ -116,6 +124,8 @@ export interface SavedRoll {
   id: string
   name: string
   dice: DiceEntry[]
+  /** Absent means add every group. The flat bonus always follows this calculation. */
+  formula?: RollToken[]
   flatBonus: number       // Added after all dice (ignored if all dice use countSuccesses)
 
   // Metadata
@@ -135,8 +145,3 @@ export interface SavedRoll {
   damageType?: string     // 'fire', 'cold', 'slashing', etc.
   isFavorite?: boolean    // Star favorite for quick access
 }
-
-/**
- * Quick preset configurations for common mechanics
- */
-export type QuickPreset = 'advantage' | 'disadvantage' | 'gwf' | 'luck' | 'elvenAccuracy'

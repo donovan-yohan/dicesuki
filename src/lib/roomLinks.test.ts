@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
-import { buildRoomUrl, copyToClipboard, shareRoomLink } from './roomLinks'
+import { buildRoomUrl, copyToClipboard, parseRoomCode, shareRoomLink } from './roomLinks'
 
 describe('buildRoomUrl', () => {
   it('builds the canonical /room/:roomId URL from the provided origin', () => {
@@ -23,6 +23,22 @@ describe('buildRoomUrl', () => {
   it('throws on an empty room id', () => {
     expect(() => buildRoomUrl('  ', { origin: 'https://x' })).toThrow()
     expect(() => buildRoomUrl('', { origin: 'https://x' })).toThrow()
+  })
+})
+
+describe('parseRoomCode', () => {
+  const origin = 'https://dice.app'
+
+  it('preserves the case and punctuation of the room id from typing or a shared link', () => {
+    expect(parseRoomCode('  aB-_09 ', origin)).toBe('aB-_09')
+    expect(parseRoomCode(`${buildRoomUrl('aB-_09', { origin })}?theme=woodland#chat`, origin)).toBe('aB-_09')
+    expect(parseRoomCode('/room/aB-_09/', origin)).toBe('aB-_09')
+  })
+
+  it.each(['', 'abc', 'ABC DEF', 'aBcDefg', 'https://other.app/room/aB-_09',
+    'https://user@dice.app/room/aB-_09', '/room/123456/extra', '/room/12%2f456',
+    'https://dice.app/rooms', 'join: aB-_09', 'javascript:alert(1)'])('rejects %j', input => {
+    expect(parseRoomCode(input, origin)).toBeNull()
   })
 })
 

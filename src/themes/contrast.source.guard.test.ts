@@ -33,7 +33,7 @@ const COMPONENTS_DIR = join(process.cwd(), 'src', 'components')
  * permanent exemption.
  *
  * EMPTY as of the composition-UX slice: the four saved-rolls builder files that
- * were deferred here (SavedRollsPanel, RollBuilder, SavedRollCard, DicePool)
+ * were deferred here (SavedRollsPanel, RollBuilder, SavedRollCard and a since-removed dice pool)
  * now label their accent fills with `onAccent`, so the guard covers every
  * component. Keep it empty — an addition needs a named concurrent owner.
  */
@@ -189,15 +189,10 @@ describe('accent label scanner', () => {
     ).toHaveLength(1)
   })
 
-  // DiceToolbar.tsx:246 inverts on purpose — a surface-coloured glyph punched
-  // out of an accent chip. Gated by the `surface on accent fill` pairing.
-  it('accepts a surface-coloured label on an accent fill', () => {
-    expect(
-      scan(`<b style={{ backgroundColor: accentColor, color: surfaceColor }}>x</b>`),
-    ).toEqual([])
+  it('flags a surface-coloured label, which no theme promises will read on accent', () => {
     expect(
       scan(`<b style={{ backgroundColor: 'var(--color-accent)', color: 'var(--color-surface)' }}>x</b>`),
-    ).toEqual([])
+    ).toHaveLength(1)
   })
 
   it('parses nested braces in a style object without losing the tail', () => {

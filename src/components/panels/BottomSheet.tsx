@@ -1,17 +1,13 @@
-/**
- * BottomSheet Component
- *
- * Mobile-friendly bottom sheet panel with drag-to-dismiss.
- * Similar to FlyoutPanel but slides up from bottom.
- */
-
+import { ArrowLeft, X } from 'lucide-react'
 import { motion, AnimatePresence, PanInfo, useDragControls } from 'framer-motion'
-import { ReactNode, useEffect, useId, useRef, useState } from 'react'
+import { ReactNode, useEffect, useId, useRef } from 'react'
+import { useFormViewport } from '../../hooks/useFormViewport'
 import { shouldReduceMotion } from '../../animations/ui-transitions'
 
 interface BottomSheetProps {
   isOpen: boolean
   onClose: () => void
+  onBack?: () => void
   title: string
   height?: string // e.g., "80vh", "600px"
   children: ReactNode
@@ -32,6 +28,7 @@ interface BottomSheetProps {
 export function BottomSheet({
   isOpen,
   onClose,
+  onBack,
   title,
   height = '80vh',
   children,
@@ -42,7 +39,7 @@ export function BottomSheet({
   constrainToViewport = false,
 }: BottomSheetProps) {
   const dragControls = useDragControls()
-  const [viewport, setViewport] = useState<{ height: number; bottom: number } | null>(null)
+  const { view, scrollRef } = useFormViewport<HTMLDivElement>(isOpen && constrainToViewport)
   const containerRef = useRef<HTMLDivElement>(null)
   const titleId = useId()
   const previouslyFocusedRef = useRef<HTMLElement | null>(null)
@@ -51,25 +48,6 @@ export function BottomSheet({
   const returnFocusRef = useRef(returnFocus)
   returnFocusRef.current = returnFocus
   const reduceMotion = shouldReduceMotion()
-
-  useEffect(() => {
-    if (!isOpen || !constrainToViewport) return
-    const update = () => {
-      const view = window.visualViewport
-      setViewport({ height: Math.min(window.innerHeight * 0.8, (view?.height ?? window.innerHeight) * 0.9), bottom: Math.max(0, window.innerHeight - (view?.height ?? window.innerHeight) - (view?.offsetTop ?? 0)) })
-      const focused = document.activeElement
-      if (focused instanceof HTMLElement && containerRef.current?.contains(focused)) focused.scrollIntoView({ block: 'nearest' })
-    }
-    update()
-    window.visualViewport?.addEventListener('resize', update)
-    window.visualViewport?.addEventListener('scroll', update)
-    window.addEventListener('resize', update)
-    return () => {
-      window.visualViewport?.removeEventListener('resize', update)
-      window.visualViewport?.removeEventListener('scroll', update)
-      window.removeEventListener('resize', update)
-    }
-  }, [isOpen, constrainToViewport])
 
   useEffect(() => {
     if (!isOpen) return
@@ -182,12 +160,7 @@ export function BottomSheet({
         <>
           {/* Backdrop */}
           <motion.div
-            className="fixed inset-0 z-50"
-            style={{
-              backgroundColor: 'rgba(0, 0, 0, 0.6)',
-              backdropFilter: 'blur(4px)',
-              WebkitBackdropFilter: 'blur(4px)',
-            }}
+            className="ds-scrim fixed inset-0 z-50"
             variants={backdropVariants}
             initial="hidden"
             animate="visible"
@@ -198,20 +171,16 @@ export function BottomSheet({
           {/* Bottom Sheet */}
           <motion.div
             ref={containerRef}
-            className={`theme-panel fixed bottom-0 left-0 right-0 z-50 flex flex-col overflow-hidden rounded-t-3xl ${desktopClassName}`.trim()}
+            className={`theme-panel ds-sheet fixed bottom-0 left-0 right-0 z-50 flex flex-col overflow-hidden ${desktopClassName}`.trim()}
+            data-short-view={constrainToViewport && view && view.height < 480 ? true : undefined}
             role="dialog"
             aria-modal="true"
             aria-labelledby={titleId}
             tabIndex={-1}
             style={{
               height,
-              ...(constrainToViewport && viewport ? { height: `${viewport.height}px`, bottom: `${viewport.bottom}px` } : {}),
-              maxHeight: constrainToViewport ? '90dvh' : '90vh',
-              backgroundColor: 'var(--color-surface)',
-              boxShadow: 'var(--ui-sheet-shadow)',
-              color: 'var(--color-text-primary)',
-              borderTopLeftRadius: 'var(--ui-sheet-radius)',
-              borderTopRightRadius: 'var(--ui-sheet-radius)',
+              bottom: constrainToViewport ? view?.bottom : undefined,
+              maxHeight: constrainToViewport ? (view ? view.height * 0.95 : '95dvh') : '90vh',
             }}
             variants={sheetVariants}
             initial="hidden"
@@ -226,7 +195,7 @@ export function BottomSheet({
           >
             {/* Drag Handle */}
             {showHandle && (
-              <div className="flex justify-center py-2 cursor-grab active:cursor-grabbing" style={handleOnlyDrag ? { touchAction: 'none' } : undefined} onPointerDown={handleOnlyDrag ? event => dragControls.start(event) : undefined}>
+              <div className="sheet-handle flex justify-center py-2 cursor-grab active:cursor-grabbing" style={handleOnlyDrag ? { touchAction: 'none' } : undefined} onPointerDown={handleOnlyDrag ? event => dragControls.start(event) : undefined}>
                 <div
                   className="w-12 h-1 rounded-full"
                   style={{ backgroundColor: 'var(--color-text-muted)' }}
@@ -236,35 +205,29 @@ export function BottomSheet({
 
             {/* Header */}
             <div
-              className="flex items-center justify-between px-6 py-4 border-b"
-              style={{
-                borderColor: 'var(--ui-border)',
-                backgroundColor: 'var(--ui-inset)',
-              }}
+              className="sheet-header shrink-0 flex items-center justify-between px-4 pb-2"
             >
+              {onBack && (
+                <button type="button" aria-label="Back" className="ds-button ds-quiet" onClick={onBack}><ArrowLeft /></button>
+              )}
               <h2
                 id={titleId}
-                className="text-xl font-bold"
-                style={{ color: 'var(--color-text-primary)' }}
+                className={`ds-title min-w-0 break-words ${onBack ? 'text-center' : ''}`}
               >
                 {title}
               </h2>
               <button
                 type="button"
                 onClick={onClose}
-                className="w-11 h-11 flex items-center justify-center rounded-full transition-all"
-                style={{
-                  backgroundColor: 'var(--ui-control-10)',
-                  color: 'var(--color-text-secondary)',
-                }}
+                className="ds-button ds-quiet"
                 aria-label="Close panel"
               >
-                ✕
+                <X />
               </button>
             </div>
 
             {/* Content */}
-            <div data-sheet-content className={`flex-1 min-h-0 overflow-y-auto p-6 ${constrainToViewport ? 'pb-[max(24px,env(safe-area-inset-bottom))]' : ''}`}>
+            <div ref={scrollRef} data-sheet-content className={`min-h-0 overflow-y-auto overscroll-contain p-6 ${height === 'auto' ? '' : 'flex-1'} ${constrainToViewport ? 'pb-[max(24px,env(safe-area-inset-bottom))]' : ''}`}>
               {children}
             </div>
           </motion.div>

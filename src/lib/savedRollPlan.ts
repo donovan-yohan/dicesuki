@@ -19,8 +19,9 @@
  */
 
 import type { DiceShape } from './geometries'
-import { KEEP_MODE_DEFAULT, getDieMax, hasKeepDrop } from './diceHelpers'
+import { KEEP_MODE_DEFAULT, getEntryMax, hasKeepDrop } from './diceHelpers'
 import { combinePercentile, isPercentileEntry } from './percentileRolls'
+import { evaluateFormula } from './rollFormula'
 import type {
   CompareMode,
   ExplodingConfig,
@@ -94,6 +95,7 @@ export interface PlannedEntry {
 export interface SavedRollPlan {
   name: string
   flatBonus: number
+  formula?: SavedRoll['formula']
   entries: PlannedEntry[]
 }
 
@@ -110,6 +112,8 @@ export interface AggregatedDie {
   isGroupRoot: boolean
   /** Per-die bonus attributable to this die (0 unless it is a group root). */
   bonus: number
+  /** What the whole group adds to its entry: clamped sum plus bonus, or its successes. On a kept, settled root only. */
+  score?: number
 }
 
 export interface SavedRollAggregate {
@@ -161,8 +165,8 @@ function compare(value: number, condition: CompareMode, target: number): boolean
 }
 
 /** Resolve `exploding.on` to a concrete face for this die type. */
-export function getExplodeFace(type: DiceShape, exploding: ExplodingConfig): number {
-  return exploding.on === 'max' ? getDieMax(type) : exploding.on
+export function getExplodeFace(entry: Pick<PlannedEntry, 'type' | 'd10ZeroIsTen'>, exploding: ExplodingConfig): number {
+  return exploding.on === 'max' ? getEntryMax(entry) : exploding.on
 }
 
 /**
@@ -173,6 +177,7 @@ export function createSavedRollPlan(roll: SavedRoll, scoring: SavedRollScoring =
   return {
     name: roll.name,
     flatBonus: roll.flatBonus,
+    formula: roll.formula,
     entries: roll.dice.map((entry) => {
       // Reroll and exploding replace or add PHYSICAL dice, which a percentile
       // pair cannot express — you cannot reroll or explode half a d100. The
@@ -184,7 +189,7 @@ export function createSavedRollPlan(roll: SavedRoll, scoring: SavedRollScoring =
       return {
         entryId: entry.id,
         type: entry.type,
-        ...(scoring.d10ZeroIsTen && entry.type === 'd10' && !isPercentileEntry(entry) ? { d10ZeroIsTen: true as const } : {}),
+        ...((scoring.d10ZeroIsTen || entry.d10ZeroIsTen) && entry.type === 'd10' && !isPercentileEntry(entry) ? { d10ZeroIsTen: true as const } : {}),
         perDieBonus: entry.perDieBonus,
         keep: hasKeepDrop(entry) ? entry.quantity : undefined,
         // Resolved once, here, so nothing downstream has to guess.
@@ -214,6 +219,33 @@ export function cloneSavedRollPlan(plan: SavedRollPlan): SavedRollPlan {
 /** Every room die id the plan currently references, in spawn order. */
 export function getPlanDiceIds(plan: SavedRollPlan): string[] {
   return plan.entries.flatMap((entry) => entry.groups.flatMap((group) => group.memberIds))
+}
+
+/** Dice that explosions added. The first die of each chain is the one the roll asked for. */
+export function getExplosionDiceIds(plan: SavedRollPlan): string[] {
+  return plan.entries.flatMap((entry) => entry.groups.flatMap((group) => group.percentile ? [] : group.memberIds.slice(1)))
+}
+
+/** The same dice, free to reroll and explode as if they had never been thrown. */
+export function withFreshWaves(plan: SavedRollPlan): SavedRollPlan {
+  const fresh = cloneSavedRollPlan(plan)
+  for (const group of fresh.entries.flatMap((entry) => entry.groups)) {
+    // A group its reroll left empty has no die to throw again.
+    if (!group.memberIds.length) continue
+    delete group.rerolled
+    delete group.explosionDepth
+  }
+  return fresh
+}
+
+/**
+ * Whether the dice left behind still score as this roll. A formula needs every
+ * term and a d100 both halves. A plain sum carries on with whatever is left.
+ */
+export function canScoreWithout(plan: SavedRollPlan, gone: (id: string) => boolean): boolean {
+  const left = plan.entries.map((entry) => entry.groups.filter((group) => !group.memberIds.every(gone)))
+  const paired = left.flat().every((group) => !group.percentile || !group.memberIds.some(gone))
+  return paired && (plan.formula ? left.every((groups) => groups.length > 0) : left.some((groups) => groups.length > 0))
 }
 
 /**
@@ -409,16 +441,18 @@ export function aggregateSavedRollPlan(
 ): SavedRollAggregate {
   const dice = new Map<string, AggregatedDie>()
   const isSuccessCounting = plan.entries.some((entry) => entry.countSuccesses !== undefined)
+  const scores = new Map<string, { min: number; max: number }>()
   let total = 0
   let droppedCount = 0
 
   for (const entry of plan.entries) {
     const resolved = resolveGroups(entry, faces)
     const kept = selectKept(entry, resolved)
-    const keptIndices = new Set(kept.map((group) => group.index))
+    const keptScores = new Map(kept.map((group) => [group.index, entry.countSuccesses
+      ? countSuccesses(entry.countSuccesses, [group.value]) : group.value]))
 
     entry.groups.forEach((group, index) => {
-      const isKept = keptIndices.has(index)
+      const isKept = keptScores.has(index)
       const bonusId = bonusMemberId(group)
       group.memberIds.forEach((memberId) => {
         dice.set(memberId, {
@@ -426,19 +460,20 @@ export function aggregateSavedRollPlan(
           kept: isKept,
           isGroupRoot: memberId === bonusId,
           bonus: memberId === bonusId ? entry.perDieBonus : 0,
+          ...(memberId === bonusId && isKept && { score: keptScores.get(index) }),
         })
       })
     })
 
     droppedCount += resolved.length - kept.length
 
-    const values = kept.map((group) => group.value)
-    total += entry.countSuccesses
-      ? countSuccesses(entry.countSuccesses, values)
-      : values.reduce((sum, value) => sum + value, 0)
+    const score = [...keptScores.values()].reduce((sum, value) => sum + value, 0)
+    if (plan.formula) scores.set(entry.entryId, { min: score, max: score })
+    else total += score
   }
 
-  if (!isSuccessCounting) total += plan.flatBonus
+  if (plan.formula) total = evaluateFormula(plan.formula, scores, plan.flatBonus).min
+  else if (!isSuccessCounting) total += plan.flatBonus
 
   return { total, isSuccessCounting, dice, droppedCount }
 }
@@ -493,7 +528,7 @@ export function selectExplosionTargets(
 
   for (const entry of plan.entries) {
     if (!entry.exploding) continue
-    const explodeFace = entry.d10ZeroIsTen && entry.exploding.on === 'max' ? 10 : getExplodeFace(entry.type, entry.exploding)
+    const explodeFace = getExplodeFace(entry, entry.exploding)
     const depthLimit = Math.min(entry.exploding.limit ?? MAX_EXPLOSION_WAVES, MAX_EXPLOSION_WAVES)
 
     entry.groups.forEach((group, groupIndex) => {

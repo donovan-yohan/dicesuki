@@ -5,9 +5,11 @@ import {
   rotateCCW,
   type ViewRotation,
 } from '../lib/viewRotation'
+import { normalizeTableSize, type TableSizeId } from '../lib/arenaPresets'
 
 const HAPTIC_STORAGE_KEY = 'hapticFeedbackEnabled'
 const VIEW_ROTATION_STORAGE_KEY = 'viewRotation'
+const TABLE_SIZE_STORAGE_KEY = 'tableSize'
 
 /**
  * Zustand store for UI settings
@@ -33,6 +35,11 @@ interface UIStore {
   viewRotation: ViewRotation
   rotateViewCW: () => void
   rotateViewCCW: () => void
+
+  // Size of this device's solo table, and the starting size of rooms it creates.
+  // Per-device like the rotation: it is about how dice read on this screen.
+  tableSize: TableSizeId
+  setTableSize: (size: TableSizeId) => void
 }
 
 export const useUIStore = create<UIStore>((set) => ({
@@ -51,6 +58,12 @@ export const useUIStore = create<UIStore>((set) => ({
   setHapticEnabled: (enabled: boolean) => {
     localStorage.setItem(HAPTIC_STORAGE_KEY, enabled.toString())
     set({ hapticEnabled: enabled })
+  },
+
+  tableSize: normalizeTableSize(localStorage.getItem(TABLE_SIZE_STORAGE_KEY)),
+  setTableSize: (size) => {
+    localStorage.setItem(TABLE_SIZE_STORAGE_KEY, size)
+    set({ tableSize: size })
   },
 
   // Load persisted view rotation (per device).

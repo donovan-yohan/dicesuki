@@ -11,8 +11,8 @@
  * that type run out (`spawnEntry` in `src/lib/savedRollExecution.ts`). Pinning
  * never changes N: it only decides which die lands in a slot the entry already
  * had, so the room-capacity rules the builder enforces cannot move underneath
- * it. With every slot pinned the remaining tiles go disabled rather than
- * silently growing the entry.
+ * it. A single pin can be replaced directly. With multiple dice, the player
+ * chooses which one to release first.
  *
  * ## Percentile entries
  * A d100 is a `d10tens` + `d10` pair, and no player can own a tens die — it is
@@ -26,11 +26,15 @@
  * canvas would blow the browser's WebGL context limit on a large collection.
  */
 
+import { Check, X } from 'lucide-react'
+import { DiceIcon } from '../../icons/DiceIcon'
+import { getBundledGltfDiceAsset } from '../../../lib/collectibleCatalog'
+import { diceLabel, namedDieLabel } from '../../../lib/rollDiceLabels'
+import { STANDARD_DICE_SETS } from '../../../lib/themeDicePresentation'
 import { useCallback, useId, useMemo, useRef, useState } from 'react'
 
 import { useNestedDialog } from '../../../hooks/useNestedDialog'
 import { SharedInventoryDicePreviewCanvas } from '../SharedInventoryDicePreviewCanvas'
-import { RARITY_ACCENT_COLORS } from '../../../lib/rarityColor'
 import { isPercentileEntry } from '../../../lib/percentileRolls'
 import {
   getEntrySlotSummary,
@@ -39,19 +43,7 @@ import {
   unpinDieFromEntry,
 } from '../../../lib/rollSources'
 import type { DiceEntry } from '../../../types/savedRolls'
-import type { DieRarity, InventoryDie } from '../../../types/inventory'
-
-/**
- * The inventory's rarity accent, as a value the picker can use without a theme
- * provider. `getRarityColor` reads the theme only to resolve `common` to
- * `text.secondary`; the CSS variable is the same colour and tracks a live theme
- * switch, so this needs no context and the dialog renders standalone.
- */
-function rarityAccent(rarity: DieRarity): string {
-  return rarity === 'common'
-    ? 'var(--color-text-secondary)'
-    : RARITY_ACCENT_COLORS[rarity]
-}
+import type { InventoryDie } from '../../../types/inventory'
 
 /**
  * Tiles rendered before "Show more". Each tile drives one 3D preview in the
@@ -75,7 +67,7 @@ interface RollDicePickerProps {
    */
   pinnedElsewhere?: ReadonlySet<string>
   onChange: (entry: DiceEntry) => void
-  onClose: () => void
+  onClose: (commit?: boolean) => void
 }
 
 export function RollDicePicker({
@@ -98,6 +90,7 @@ export function RollDicePicker({
   const isPercentile = isPercentileEntry(entry)
   const typeLabel = isPercentile ? 'D100' : entry.type.toUpperCase()
   const summary = getEntrySlotSummary(entry)
+  const setName = STANDARD_DICE_SETS.find(set => set.themeId === entry.standardThemeId)?.name
   const pinnedHere = useMemo(() => new Set(getSpecificDieIds(entry)), [entry])
 
   // Favourites first, then most recently rolled — the same ordering the
@@ -132,13 +125,22 @@ export function RollDicePicker({
     else previewSlotRefs.current.delete(dieId)
   }, [])
 
-  const handleToggle = (die: InventoryDie, isPinned: boolean) => {
-    onChange(isPinned ? unpinDieFromEntry(entry, die.id) : pinDieToEntry(entry, die.id))
+  const single = summary.total === 1
+  const [onlyPin] = pinnedHere
+  const replaceable = single && onlyPin ? unpinDieFromEntry(entry, onlyPin) : entry
+  const selectSet = (standardThemeId?: DiceEntry['standardThemeId']) => {
+    onChange({ ...replaceable, standardThemeId })
   }
+  const handleToggle = (die: InventoryDie, isPinned: boolean) => {
+    onChange(isPinned ? unpinDieFromEntry(entry, die.id) : pinDieToEntry(replaceable, die.id))
+  }
+
+  const missing = [...pinnedHere].filter(id => !candidates.some(die => die.id === id) || pinnedElsewhere?.has(id))
+  const sets = STANDARD_DICE_SETS.filter(set => !set.setId || getBundledGltfDiceAsset(`${set.setId}/${entry.type}`))
 
   return (
     <div
-      className="fixed inset-0 z-[70] flex items-end justify-center bg-theme-bg/70 p-0 sm:items-center sm:p-4"
+      className="ds-scrim fixed inset-0 z-[70] flex items-end justify-center lg:justify-end lg:pr-[var(--table-x)]"
       {...backdropProps}
     >
       <div
@@ -149,23 +151,14 @@ export function RollDicePicker({
         aria-describedby={summaryId}
         tabIndex={-1}
         data-testid="roll-dice-picker"
-        className="theme-panel flex max-h-[92vh] w-full max-w-4xl flex-col overflow-hidden rounded-t-2xl sm:rounded-2xl"
-        style={{
-          backgroundColor: 'var(--color-surface)',
-          color: 'var(--color-text-primary)',
-          border: '1px solid var(--color-border)',
-          boxShadow: '0 24px 80px rgba(0, 0, 0, 0.5)',
-        }}
+        className="theme-panel ds-sheet ds-compact-sheet flex max-h-[95dvh] flex-col overflow-hidden"
         onClick={(event) => event.stopPropagation()}
         onKeyDown={onKeyDown}
       >
         {/* Header */}
-        <div
-          className="flex items-start justify-between gap-3 border-b px-4 py-3 sm:px-5"
-          style={{ borderColor: 'var(--color-border)' }}
-        >
+        <div className="flex items-start justify-between gap-3 border-b px-4 py-3 sm:px-5">
           <div className="min-w-0">
-            <h3 id={titleId} className="text-lg font-bold">
+            <h3 id={titleId} className="ds-title">
               {`Choose ${typeLabel} dice`}
             </h3>
             <p
@@ -174,53 +167,63 @@ export function RollDicePicker({
               className="mt-0.5 text-sm"
               style={{ color: 'var(--color-text-secondary)' }}
             >
-              {`${entryLabel} — ${summary.pinned} pinned, ${summary.auto} auto`}
+              {single ? entryLabel : candidates.length || summary.pinned ? `${entryLabel} — ${summary.pinned} pinned, ${summary.auto} ${summary.auto && setName ? setName : 'auto'}` : entryLabel}
             </p>
           </div>
           <button
             type="button"
-            onClick={onClose}
-            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full transition-all"
-            style={{
-              backgroundColor: 'var(--ui-control-10)',
-              color: 'var(--color-text-secondary)',
-            }}
+            onClick={() => onClose()}
+            className="ds-button ds-quiet p-2"
             aria-label="Close dice picker"
           >
-            ✕
+            <X />
           </button>
         </div>
 
-        <div className="flex-1 overflow-y-auto px-4 py-4 sm:px-5">
-          {/* What an unpinned slot does, said once rather than per tile. */}
-          <p className="text-xs leading-snug" style={{ color: 'var(--color-text-muted)' }}>
-            Pinned dice always roll. Every other slot fills itself with any free
-            die you own of this type, then with basic dice.
-          </p>
-
+        <div className="min-h-0 overflow-y-auto overscroll-contain px-4 py-3 sm:px-5">
+          {missing.map(id => (
+            <button key={id} type="button" className="ds-button ds-outline w-full mb-3"
+              onClick={() => onChange(unpinDieFromEntry(entry, id))}>
+              <X size={18} /> Remove unavailable die · {id.slice(-6)}
+            </button>
+          ))}
+          {(single || summary.auto > 0) && (
+            <div className="space-y-2" role="group" aria-label="Dice set">
+              <h4 className="font-extrabold">{!single && summary.pinned ? `Set for ${summary.auto} remaining` : 'Dice set'}</h4>
+              <div className="grid grid-cols-2 gap-2 pb-1">
+                {sets.map(set => {
+                  const selected = summary.auto > 0 && entry.standardThemeId === set.themeId
+                  const thumb = set.setId && getBundledGltfDiceAsset(`${set.setId}/${entry.type}`)?.thumbnailUrl
+                  return (
+                    <button key={set.themeId} type="button" aria-pressed={selected} aria-label={set.name}
+                      className={`ds-button set-tile ${selected ? 'ds-light' : ''}`}
+                      onClick={() => selectSet(set.themeId)}>
+                      {thumb ? <img src={thumb} alt="" aria-hidden="true" width={52} height={52} /> : <DiceIcon type={entry.type} size={42} tone="currentColor" />}
+                      <span>{set.name}</span>{selected && <Check size={17} />}
+                    </button>
+                  )
+                })}
+              </div>
+              <button type="button" className="ds-button ds-outline w-full" aria-pressed={summary.auto > 0 && !entry.standardThemeId}
+                onClick={() => selectSet()}>
+                {summary.auto > 0 && !entry.standardThemeId && <Check size={18} />}Any {entry.type}
+              </button>
+              {summary.auto > 0 && !setName && <p className="text-sm text-theme-text-secondary">Use your available dice first, then basic dice.</p>}
+            </div>
+          )}
           {isPercentile && (
             <p
               data-testid="roll-dice-picker-percentile-notice"
-              className="mt-3 rounded px-2 py-1.5 text-xs"
-              style={{
-                backgroundColor: 'var(--ui-tint-12)',
-                color: 'var(--color-text-secondary)',
-                border: '1px solid var(--ui-border-25)',
-              }}
+              className="ds-inset mt-3 px-3 py-2 text-xs"
             >
-              A d100 rolls as a tens + ones pair. Pinning applies to the ONES die
-              — the tens die reads 00–90 and is always a plain die, so there is
-              nothing to own.
+              Choose the ONES die for your d100. The tens die stays plain.
             </p>
           )}
 
+          {candidates.length > 0 && <h4 className="mt-4 font-extrabold">Your {entry.type} dice</h4>}
           {candidates.length === 0 ? (
-            <p
-              data-testid="roll-dice-picker-empty"
-              className="mt-6 text-sm"
-              style={{ color: 'var(--color-text-muted)' }}
-            >
-              {`You do not own any ${entry.type.toUpperCase()} yet, so this entry rolls basic dice.`}
+            <p data-testid="roll-dice-picker-empty" className="mt-4 text-sm text-theme-text-secondary">
+              {`You don’t own any ${entry.type} dice yet.`}
             </p>
           ) : (
             <div ref={previewHostRef} className="relative mt-4">
@@ -231,13 +234,13 @@ export function RollDicePicker({
                   slotRefs={previewSlotRefs}
                 />
               )}
-              <div className="relative grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+              <div className="relative grid grid-cols-2 gap-3">
                 {visibleDice.map((die) => {
+                  const name = namedDieLabel(die, candidates)
                   const isPinned = pinnedHere.has(die.id)
                   const isElsewhere = pinnedElsewhere?.has(die.id) ?? false
-                  const isFull = summary.auto === 0
+                  const isFull = !single && summary.auto === 0
                   const disabled = !isPinned && (isElsewhere || isFull)
-                  const rarityColor = rarityAccent(die.rarity)
 
                   return (
                     <button
@@ -249,33 +252,18 @@ export function RollDicePicker({
                       data-testid="roll-dice-picker-tile"
                       data-die-id={die.id}
                       data-pinned={isPinned ? 'true' : 'false'}
-                      className="group relative overflow-hidden rounded-lg p-2 text-left transition-all disabled:opacity-45"
-                      style={{
-                        backgroundColor: 'var(--color-background)',
-                        // Selection is carried by a thick accent OUTLINE as well
-                        // as the "Pinned" badge below, so it survives both
-                        // greyscale and a colour-blind reading.
-                        border: `1px solid ${isPinned ? 'var(--color-accent)' : 'var(--color-border)'}`,
-                        outline: isPinned ? '3px solid var(--color-accent)' : 'none',
-                        outlineOffset: '-1px',
-                      }}
+                      className={`ds-button owned-tile ${isPinned ? 'ds-light' : ''}`}
                       aria-label={
                         isPinned
-                          ? `Unpin ${die.name}`
+                          ? `Unpin ${name}`
                           : isElsewhere
-                            ? `${die.name} is already pinned to another entry`
+                            ? `${name} is already pinned to another entry`
                             : isFull
-                              ? `${die.name} — every slot in this entry is already pinned`
-                              : `Pin ${die.name}`
+                              ? `${name} — every slot in this entry is already pinned`
+                              : `Pin ${name}`
                       }
                     >
-                      <div
-                        className="relative aspect-square w-full overflow-hidden rounded"
-                        style={{
-                          backgroundColor: 'rgba(0, 0, 0, 0.28)',
-                          border: `1px solid ${rarityColor}`,
-                        }}
-                      >
+                      <span className="relative aspect-square overflow-hidden">
                         {die.customAsset?.thumbnailUrl ? (
                           <img
                             src={die.customAsset.thumbnailUrl}
@@ -285,7 +273,7 @@ export function RollDicePicker({
                             className="absolute inset-0 h-full w-full object-cover"
                           />
                         ) : (
-                          <div
+                          <span
                             ref={(element) => registerPreviewSlot(die.id, element)}
                             data-testid="roll-dice-picker-preview"
                             data-preview-id={die.id}
@@ -293,31 +281,11 @@ export function RollDicePicker({
                             className="absolute inset-0"
                           />
                         )}
-                      </div>
-
-                      <div className="mt-2 truncate text-xs font-semibold">{die.name}</div>
-                      <div className="truncate text-[11px] capitalize" style={{ color: rarityColor }}>
-                        {die.rarity}
-                      </div>
-
-                      {/* Text, not just the outline: the selected state has to
-                          survive a greyscale render. */}
-                      <span
-                        className="mt-1 inline-block rounded-full px-2 py-0.5 text-[11px] font-bold"
-                        style={
-                          isPinned
-                            ? {
-                              backgroundColor: 'var(--color-accent)',
-                              color: 'var(--color-on-accent)',
-                            }
-                            : {
-                              backgroundColor: 'transparent',
-                              color: 'var(--color-text-muted)',
-                              border: '1px solid var(--color-border)',
-                            }
-                        }
-                      >
-                        {isPinned ? '✓ Pinned' : isElsewhere ? 'In another entry' : 'Auto'}
+                      </span>
+                      <span>{name}</span>
+                      <span className="text-xs font-bold capitalize">{die.rarity}</span>
+                      <span className="flex items-center justify-center gap-1 text-sm">
+                        {isPinned ? <><Check size={17} />Pinned</> : isElsewhere ? 'In another entry' : isFull ? 'All slots used' : single && onlyPin ? 'Replace die' : 'Pin die'}
                       </span>
                     </button>
                   )
@@ -330,12 +298,7 @@ export function RollDicePicker({
                     type="button"
                     onClick={() => setVisibleCount((count) => count + VISIBLE_DICE_BATCH_SIZE)}
                     data-testid="roll-dice-picker-show-more"
-                    className="rounded-md px-5 py-2 text-sm font-semibold transition-colors"
-                    style={{
-                      backgroundColor: 'var(--color-surface)',
-                      color: 'var(--color-text-primary)',
-                      border: '1px solid var(--color-border)',
-                    }}
+                    className="ds-button"
                   >
                     {`Show ${Math.min(VISIBLE_DICE_BATCH_SIZE, hiddenCount)} More`}
                   </button>
@@ -346,23 +309,16 @@ export function RollDicePicker({
         </div>
 
         {/* Footer */}
-        <div
-          className="flex items-center justify-between gap-3 border-t px-4 py-3 sm:px-5"
-          style={{ borderColor: 'var(--color-border)' }}
-        >
-          <p className="text-xs" style={{ color: 'var(--color-text-muted)' }}>
-            {summary.auto === 0
-              ? 'Every slot in this entry is pinned.'
-              : `${summary.auto} of ${summary.total} ${summary.total === 1 ? 'die' : 'dice'} left on auto.`}
+        <div className="flex items-center justify-between gap-3 border-t px-4 pt-3 pb-[max(16px,env(safe-area-inset-bottom))] sm:px-5">
+          <p className="min-w-0 truncate text-sm font-bold text-theme-text-secondary" aria-live="polite">
+            {single ? diceLabel(entry, candidates) || `Any ${entry.type}`
+              : summary.auto === 0 ? 'Unpin a die to replace it.'
+              : setName ? `${summary.auto} × ${setName}` : `${summary.auto} on auto`}
           </p>
           <button
             type="button"
-            onClick={onClose}
-            className="rounded-lg px-5 py-2.5 text-sm font-semibold transition-all"
-            style={{
-              backgroundColor: 'var(--color-accent)',
-              color: 'var(--color-on-accent)',
-            }}
+            onClick={() => onClose(true)}
+            className="ds-button ds-primary"
           >
             Done
           </button>

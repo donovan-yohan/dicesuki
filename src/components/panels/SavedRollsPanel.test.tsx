@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { DiceBackendProvider } from '../../contexts/DiceBackendProvider'
 import type { DiceBackendState } from '../../contexts/DiceBackendContext'
+import { useInventoryStore } from '../../store/useInventoryStore'
 import { useDiceStore } from '../../store/useDiceStore'
 import { useMultiplayerStore, type MultiplayerDie } from '../../store/useMultiplayerStore'
 import { useSavedRollsStore } from '../../store/useSavedRollsStore'
@@ -117,6 +118,13 @@ describe('SavedRollsPanel room execution', () => {
       roomId: 'solo',
       dice: new Map([['old-die', roomDie('old-die')]]),
     })
+    useInventoryStore.getState().reset()
+    const die = useInventoryStore.getState().addDie({
+      type: 'd6', name: 'Fire', rarity: 'rare', setId: 'starter-devil',
+      appearance: { baseColor: '#b91c1c', accentColor: '#ffffff', material: 'plastic' },
+      vfx: {}, isFavorite: false, isLocked: false, tags: [], source: 'starter', assignedToRolls: [],
+    })
+    useInventoryStore.setState({ dice: [{ ...die, id: 'inventory-d6' }] })
     useSavedRollsStore.setState({ savedRolls: [savedRoll], currentlyEditing: null })
   })
 
@@ -164,7 +172,7 @@ describe('SavedRollsPanel room execution', () => {
     expect(localStorage.getItem(scope)).toBe(raw)
   })
 
-  it('clears, reconciles out-of-order spawn acknowledgements, then rolls with exact bonuses', async () => {
+  it.each([false, true])('keeps exact bonuses after out-of-order spawn acknowledgements (usage write blocked: %s)', async blocked => {
     const operations: string[] = []
     const clearAll = vi.fn(() => {
       operations.push('clear')
@@ -199,9 +207,17 @@ describe('SavedRollsPanel room execution', () => {
     })
     const { onClose } = renderPanel({ clearAll, addDie, addGenericDie, roll })
 
-    fireEvent.click(screen.getByRole('button', { name: 'Roll Room fireball' }))
-
-    await waitFor(() => expect(onClose).toHaveBeenCalledOnce())
+    const write = Storage.prototype.setItem
+    const spy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key, value) {
+      if (blocked && key === 'dicesuki-saved-rolls') throw new Error('quota')
+      write.call(this, key, value)
+    })
+    try {
+      fireEvent.click(screen.getByRole('button', { name: 'Roll Room fireball' }))
+      await waitFor(() => expect(onClose).toHaveBeenCalledOnce())
+      expect(spy).toHaveBeenCalledWith('dicesuki-saved-rolls', expect.stringContaining('lastUsed'))
+      expect(!!useSavedRollsStore.getState().savedRolls[0].lastUsed).toBe(!blocked)
+    } finally { spy.mockRestore() }
     expect(operations).toEqual(['clear', 'spawn-specific', 'spawn-generic', 'roll'])
     // Last arg is the presentation-extras slot: `undefined` outside a percentile
     // pair. The plain source passes no inventory die id, which is what makes it

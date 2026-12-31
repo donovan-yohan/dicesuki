@@ -9,8 +9,8 @@ async function boot(page: Page) {
   return room
 }
 async function library(page: Page) {
-  const panel=page.getByRole('dialog',{name:'My Dice Rolls',exact:true})
-  if(!await panel.isVisible())await page.getByRole('button',{name:'My Dice Rolls',exact:true}).click()
+  const panel=page.getByRole('dialog',{name:'Saved rolls',exact:true})
+  if(!await panel.isVisible())await page.getByRole('button',{name:'Saved rolls',exact:true}).click()
   return panel
 }
 async function roster(page: Page){const panel=await library(page);await panel.getByRole('tab',{name:'Monster Manual',exact:true}).click();return panel}
@@ -25,9 +25,9 @@ async function add(page: Page,name: string,system: string){
 async function total(page:Page,room:Locator,sequence:number,types:string[],bonus:number,keep=false){
   await expect(room).toHaveAttribute('data-roll-started-sequence',String(sequence),{timeout:30000})
   await expect(room).toHaveAttribute('data-room-dice-types',types.sort().join(','))
-  await expect(page.getByRole('dialog',{name:'My Dice Rolls',exact:true})).toHaveCount(0)
+  await expect(page.getByRole('dialog',{name:'Saved rolls',exact:true})).toHaveCount(0)
   await expect(page.getByTestId('roll-grand-total')).toHaveText(/^-?\d+$/,{timeout:30000})
-  const faces=(await page.getByTestId('result-die-chip').locator('span.text-lg').allTextContents()).map(Number)
+  const faces=(await page.getByTestId('result-die-chip').locator('strong').allTextContents()).map(Number)
   expect(faces).toHaveLength(types.length)
   expect(Number(await page.getByTestId('roll-grand-total').textContent())).toBe((keep?Math.max(...faces):faces.reduce((a,b)=>a+b,0))+bonus)
 }
@@ -71,11 +71,15 @@ test('new roster native attacks, damage, own saves, negative modifiers, MAP and 
 })
 test('personal groups, move, rename, duplicate, pin and removal preserve rolls',async({page})=>{
  const room=await boot(page)
- await page.evaluate(async()=>{
-  const {useSavedRollsStore}=await import('/src/store/useSavedRollsStore.ts' as string)
-  useSavedRollsStore.getState().addRoll({id:'legacy',name:'Lucky check',createdAt:1,flatBonus:2,dice:[{id:'d',type:'d20',quantity:1,perDieBonus:0}]})
- })
- const panel=await library(page);await panel.getByRole('button',{name:'New group'}).click();await panel.getByLabel('Group name').fill('Combat');await panel.getByRole('button',{name:'Save',exact:true}).click()
+ const panel=await library(page)
+ await panel.getByRole('button',{name:'New roll'}).click()
+ await page.getByRole('button',{name:'Add 1 D20 die'}).click()
+ for(const name of ['Add','Numbers','2'])await page.getByRole('button',{name,exact:true}).click()
+ await page.getByRole('button',{name:'Save roll',exact:true}).click()
+ await page.getByLabel('Roll name',{exact:true}).fill('Lucky check')
+ await page.getByRole('button',{name:'Save roll',exact:true}).click()
+ await expect(panel.getByRole('button',{name:'Roll Lucky check',exact:true})).toBeVisible()
+ await panel.getByRole('button',{name:'New group'}).click();await panel.getByLabel('Group name').fill('Combat');await panel.getByRole('button',{name:'Save',exact:true}).click()
  await panel.getByLabel('More actions for Lucky check').click();await panel.getByRole('button',{name:'Move to group'}).click();await panel.getByLabel('Destination group').selectOption({label:'Combat'});await panel.getByRole('button',{name:'Apply',exact:true}).click()
  const group=panel.getByRole('region',{name:'Combat group'});await expect(group.getByRole('button',{name:'Roll Lucky check',exact:true})).toBeVisible()
  await group.getByLabel('Add to favorites').click();await group.getByLabel('More actions for Lucky check').click();await group.getByRole('button',{name:'Duplicate',exact:true}).click()
@@ -102,5 +106,5 @@ test('320/390/1280 tactile grids, keyboard tabs, repeat imports and CSS zoom ref
  await panel.getByRole('tab',{name:'Monster Manual',exact:true}).focus();await page.keyboard.press('ArrowLeft');await expect(panel.getByRole('tab',{name:'Personal rolls'})).toBeFocused()
  await page.keyboard.press('ArrowRight');await expect(panel.getByRole('tab',{name:'Monster Manual',exact:true})).toBeFocused()
  await panel.getByLabel('Find saved creatures').fill('');await panel.getByRole('button',{name:'Add creature',exact:true}).click();await page.keyboard.press('Escape');await expect(panel.getByRole('button',{name:'Add creature',exact:true})).toBeVisible()
- await page.keyboard.press('Escape');await expect(panel).toHaveCount(0);await expect(page.getByRole('button',{name:'My Dice Rolls',exact:true})).toBeFocused();await expect(room).toHaveAttribute('data-roll-started-sequence','0')
+ await page.keyboard.press('Escape');await expect(panel).toHaveCount(0);await expect(page.getByRole('button',{name:'Saved rolls',exact:true})).toBeFocused();await expect(room).toHaveAttribute('data-roll-started-sequence','0')
 })

@@ -28,6 +28,10 @@ PROFILE="wasm-release"
 TARGET="wasm32-unknown-unknown"
 WASM_ARTIFACT="$REPO_ROOT/server/target/$TARGET/$PROFILE/dicesuki_wasm.wasm"
 
+# The output is committed to a public repo, so keep this machine's folders out of
+# the panic messages the compiler embeds.
+export RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=$REPO_ROOT=/dicesuki --remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=/cargo --remap-path-prefix=${RUSTUP_HOME:-$HOME/.rustup}=/rustup"
+
 echo "[wasm-room] Building $CRATE ($PROFILE, $TARGET)..."
 (cd "$REPO_ROOT/server" && "$CARGO" build -p "$CRATE" --profile "$PROFILE" --target "$TARGET")
 

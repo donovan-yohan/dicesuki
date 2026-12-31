@@ -56,7 +56,7 @@ describe('useCreateRoom', () => {
     expect(fetchMock).toHaveBeenNthCalledWith(
       2,
       'http://localhost:8080/api/rooms',
-      { method: 'POST' },
+      { method: 'POST', signal: expect.any(AbortSignal) },
     )
     expect(navigateMock).toHaveBeenCalledWith('/room/ABC123')
     expect(result.current.error).toBeNull()

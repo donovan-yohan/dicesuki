@@ -18,7 +18,6 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { useTheme } from '../../contexts/ThemeContext'
 import { useAuthStore } from '../../store/useAuthStore'
 import { useMultiplayerStore } from '../../store/useMultiplayerStore'
 import {
@@ -38,8 +37,6 @@ export function RoomDiscordPost() {
   const roomId = useMultiplayerStore((s) => s.roomId)
   const isHost = useMultiplayerStore((s) => s.isHost)
   const user = useAuthStore((s) => s.user)
-  const { currentTheme } = useTheme()
-  const colors = currentTheme.tokens.colors
 
   const [open, setOpen] = useState(false)
   const [loadState, setLoadState] = useState<LoadState>('idle')
@@ -128,42 +125,13 @@ export function RoomDiscordPost() {
     selectedGuild?.channels.find((c) => c.id === selectedChannelId) ?? null
   const inviteUrl = getDiscordBotInviteUrl()
 
-  const buttonBase: React.CSSProperties = {
-    padding: '0.4rem 0.5rem',
-    borderRadius: '8px',
-    border: '1px solid rgba(255,255,255,0.16)',
-    background: 'rgba(255,255,255,0.08)',
-    color: colors.text.primary,
-    fontSize: '0.8rem',
-    cursor: 'pointer',
-  }
-
-  const rowBase: React.CSSProperties = {
-    display: 'flex',
-    alignItems: 'center',
-    gap: '0.5rem',
-    width: '100%',
-    padding: '0.4rem 0.5rem',
-    borderRadius: '8px',
-    border: '1px solid rgba(255,255,255,0.12)',
-    background: 'rgba(255,255,255,0.05)',
-    color: colors.text.primary,
-    fontSize: '0.78rem',
-    textAlign: 'left',
-  }
-
-  const hintStyle: React.CSSProperties = {
-    fontSize: '0.68rem',
-    color: colors.text.secondary,
-  }
-
   return (
-    <div data-testid="room-discord-post" style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
+    <div data-testid="room-discord-post" className="grid gap-2">
       <button
         type="button"
         onClick={handleToggle}
         aria-expanded={open}
-        style={{ ...buttonBase, width: '100%' }}
+        className="ds-button w-full"
         data-testid="room-discord-toggle"
       >
         {open ? 'Hide Discord servers' : 'Post to Discord'}
@@ -172,31 +140,23 @@ export function RoomDiscordPost() {
       {open && (
         <div
           data-testid="room-discord-picker"
-          style={{
-            display: 'flex',
-            flexDirection: 'column',
-            gap: '0.35rem',
-            padding: '0.5rem',
-            borderRadius: '10px',
-            border: '1px solid rgba(255,255,255,0.1)',
-            background: 'rgba(0,0,0,0.18)',
-          }}
+          className="ds-inset grid gap-2 p-3 text-sm"
         >
           {loadState === 'loading' && (
-            <span data-testid="room-discord-loading" style={hintStyle}>
+            <span data-testid="room-discord-loading" className="text-theme-text-secondary">
               Loading your servers…
             </span>
           )}
 
           {loadState === 'error' && loadError && (
             <>
-              <span data-testid="room-discord-load-error" style={{ ...hintStyle, color: colors.error }}>
+              <span data-testid="room-discord-load-error" className="text-theme-error">
                 {describeDiscordShareError(loadError)}
               </span>
               <button
                 type="button"
                 onClick={() => void loadTargets()}
-                style={buttonBase}
+                className="ds-button"
                 data-testid="room-discord-retry"
               >
                 Try again
@@ -207,9 +167,9 @@ export function RoomDiscordPost() {
           {loadState === 'loaded' && guilds.length === 0 && (
             <div
               data-testid="room-discord-empty"
-              style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem' }}
+              className="grid gap-2"
             >
-              <span style={hintStyle}>
+              <span className="text-theme-text-secondary">
                 No servers yet. Dicesuki can only post to Discord servers you&apos;re in that
                 already have the Dicesuki bot.
               </span>
@@ -218,7 +178,7 @@ export function RoomDiscordPost() {
                   href={inviteUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  style={{ ...buttonBase, textAlign: 'center', textDecoration: 'none' }}
+                  className="ds-button"
                   data-testid="room-discord-invite"
                 >
                   Add the Dicesuki bot to your server
@@ -229,8 +189,8 @@ export function RoomDiscordPost() {
 
           {/* Step 1 — pick a server. */}
           {loadState === 'loaded' && guilds.length > 0 && !selectedGuild && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.3rem' }}>
-              <span style={hintStyle}>Choose a server</span>
+            <div className="grid gap-2">
+              <span className="text-theme-text-secondary">Choose a server</span>
               {guilds.map((guild) => {
                 const iconUrl = guildIconUrl(guild)
                 const postable = guild.channels.length > 0
@@ -244,11 +204,7 @@ export function RoomDiscordPost() {
                       setPostError(null)
                       setSuccess(null)
                     }}
-                    style={{
-                      ...rowBase,
-                      cursor: postable ? 'pointer' : 'default',
-                      opacity: postable ? 1 : 0.55,
-                    }}
+                    className="ds-button text-left"
                     data-testid={`room-discord-guild-${guild.id}`}
                   >
                     {iconUrl ? (
@@ -257,31 +213,19 @@ export function RoomDiscordPost() {
                         alt=""
                         width={20}
                         height={20}
-                        style={{ borderRadius: '50%', flexShrink: 0 }}
+                        className="shrink-0 rounded-full"
                       />
                     ) : (
                       <span
                         aria-hidden="true"
-                        style={{
-                          width: '20px',
-                          height: '20px',
-                          borderRadius: '50%',
-                          flexShrink: 0,
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          background: 'rgba(255,255,255,0.14)',
-                          fontSize: '0.6rem',
-                        }}
+                        className="grid size-5 shrink-0 place-items-center rounded-full bg-theme-bg text-xs"
                       >
                         {guild.name.slice(0, 1).toUpperCase()}
                       </span>
                     )}
-                    <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                      {guild.name}
-                    </span>
+                    <span className="min-w-0 flex-1 truncate">{guild.name}</span>
                     {!postable && (
-                      <span style={hintStyle} data-testid={`room-discord-guild-${guild.id}-hint`}>
+                      <span className="text-xs" data-testid={`room-discord-guild-${guild.id}-hint`}>
                         No channel the bot can post in
                       </span>
                     )}
@@ -293,8 +237,8 @@ export function RoomDiscordPost() {
 
           {/* Step 2 — pick a channel. */}
           {selectedGuild && !selectedChannel && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.3rem' }}>
-              <span style={hintStyle}>Choose a channel in {selectedGuild.name}</span>
+            <div className="grid gap-2">
+              <span className="text-theme-text-secondary">Choose a channel in {selectedGuild.name}</span>
               {selectedGuild.channels.map((channel) => (
                 <button
                   key={channel.id}
@@ -303,17 +247,17 @@ export function RoomDiscordPost() {
                     setSelectedChannelId(channel.id)
                     setPostError(null)
                   }}
-                  style={{ ...rowBase, cursor: 'pointer' }}
+                  className="ds-button text-left"
                   data-testid={`room-discord-channel-${channel.id}`}
                 >
-                  <span style={{ flex: 1 }}>#{channel.name}</span>
-                  {postedChannelIds.has(channel.id) && <span style={hintStyle}>Posted</span>}
+                  <span className="min-w-0 flex-1 truncate">#{channel.name}</span>
+                  {postedChannelIds.has(channel.id) && <span className="text-xs">Posted</span>}
                 </button>
               ))}
               <button
                 type="button"
                 onClick={() => setSelectedGuildId(null)}
-                style={buttonBase}
+                className="ds-button"
                 data-testid="room-discord-back"
               >
                 Back to servers
@@ -323,16 +267,16 @@ export function RoomDiscordPost() {
 
           {/* Step 3 — confirm. */}
           {selectedGuild && selectedChannel && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
-              <span style={hintStyle}>
+            <div className="grid gap-2">
+              <span className="text-theme-text-secondary">
                 Post this room to #{selectedChannel.name} in {selectedGuild.name}?
               </span>
-              <div style={{ display: 'flex', gap: '0.4rem' }}>
+              <div className="flex gap-2">
                 <button
                   type="button"
                   onClick={() => void handlePost()}
                   disabled={posting}
-                  style={{ ...buttonBase, flex: 1, cursor: posting ? 'default' : 'pointer' }}
+                  className="ds-button ds-primary flex-1"
                   data-testid="room-discord-confirm"
                 >
                   {posting ? 'Posting…' : 'Post room'}
@@ -341,7 +285,7 @@ export function RoomDiscordPost() {
                   type="button"
                   onClick={() => setSelectedChannelId(null)}
                   disabled={posting}
-                  style={{ ...buttonBase, flex: 1 }}
+                  className="ds-button flex-1"
                   data-testid="room-discord-cancel"
                 >
                   Cancel
@@ -354,14 +298,14 @@ export function RoomDiscordPost() {
             <span
               data-testid="room-discord-post-error"
               role="alert"
-              style={{ ...hintStyle, color: colors.error }}
+              className="text-theme-error"
             >
               {describeDiscordShareError(postError)}
             </span>
           )}
 
           {success && (
-            <span data-testid="room-discord-success" role="status" style={hintStyle}>
+            <span data-testid="room-discord-success" role="status">
               {success}
             </span>
           )}

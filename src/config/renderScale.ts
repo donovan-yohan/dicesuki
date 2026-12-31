@@ -4,8 +4,9 @@
  *
  * The solo/table view holds a die at a constant CSS-pixel size so it reads as a
  * real 16 mm die on a phone; a larger canvas reveals a bigger arena instead of
- * magnifying the dice. TWO things must agree on that scale, and both read it from
- * here so they can never drift:
+ * magnifying the dice. Only a table too small for a full throw draws them smaller
+ * (see MIN_SOLO_FLOOR_AREA). TWO things must agree on that scale, and both read it
+ * from here so they can never drift:
  *   1. the camera (`MultiplayerCamera` in `Scene.tsx`) — sets a fixed zoom, and
  *   2. the arena footprint the solo room is asked to build (`useMultiplayerStore`
  *      → worker → wasm `ArenaBounds::from_half_extents`).
@@ -54,12 +55,20 @@ function baseDicePixelsPerUnit(): number {
 }
 
 /**
- * Fraction of the viewport the arena fills (each dimension). Below 1 so the walls
- * sit inside the frustum with a visible border instead of clipping at the screen
- * edge. `0.9` (current): a ~5%-per-side margin that frames the tray. Override live
- * with `?fill=NN` (percent, e.g. `?fill=85`). Recommended ~0.82–0.96.
+ * Fraction of the screen the arena fills (each dimension). `1` (current): the walls
+ * are the edges of the phone. Override live with `?fill=NN` (percent, e.g. `?fill=90`).
  */
-export const ARENA_VIEWPORT_FILL = 0.9
+export const ARENA_VIEWPORT_FILL = 1
+
+/**
+ * Smallest solo floor (square world units). A batch drops in layers, and on a
+ * floor too small for two of them the rest start above the lid and settle on top
+ * of it. Below this the tray keeps its shape and the dice are drawn smaller, so
+ * every phone can throw a full table.
+ * - `84` (current): the least area that drops 30 dice in two layers at any aspect
+ *   from 0.3 to 3.6. `soloFloor.guard.test.ts` checks it against the engine.
+ */
+export const MIN_SOLO_FLOOR_AREA = 84
 
 /**
  * Resolve the active scale: the `?ppu=NN` query override when present and valid,
@@ -126,16 +135,23 @@ function readNumberParam(
 }
 
 /**
- * The full arena world dimensions (width across the screen, depth down it) a
- * viewport of `widthPx` × `heightPx` CSS pixels maps to at the active scale — so
- * the arena literally equals the viewport and its walls frame exactly what the
- * fixed-zoom camera shows. Core halves + clamps (`ArenaBounds::from_dimensions`);
- * this returns `undefined` in non-DOM/degenerate cases so the room falls back to
- * the fixed 9:16 arena.
+ * Longest solo wall (world units), twice the engine's `ARENA_MAX_HALF_EXTENT`. The
+ * engine limits each side on its own, which would bend the box out of the screen's shape.
+ */
+export const MAX_SOLO_SIDE = 48
+
+/**
+ * The full arena world dimensions (width across the screen, depth down it) for a
+ * viewport of `widthPx` × `heightPx` CSS pixels, `size` times as long as the box that
+ * shows dice at the active scale. Kept between {@link MIN_SOLO_FLOOR_AREA} and
+ * {@link MAX_SOLO_SIDE} without changing shape. The camera fits whatever comes back,
+ * so the walls always frame the viewport. Returns `undefined` in non-DOM/degenerate
+ * cases so the room falls back to the fixed 9:16 arena.
  */
 export function arenaDimensionsForViewport(
   widthPx: number,
   heightPx: number,
+  size = 1,
   pixelsPerUnit: number = resolvePixelsPerUnit(),
 ): { width: number; depth: number } | undefined {
   if (
@@ -147,11 +163,9 @@ export function arenaDimensionsForViewport(
   ) {
     return undefined
   }
-  // Fill < 1 insets the arena so the walls sit inside the frustum (visible border)
-  // rather than clipping at the screen edge.
-  const fill = resolveArenaFill()
-  return {
-    width: (widthPx / pixelsPerUnit) * fill,
-    depth: (heightPx / pixelsPerUnit) * fill,
-  }
+  const least = Math.sqrt(MIN_SOLO_FLOOR_AREA / (widthPx * heightPx))
+  const most = MAX_SOLO_SIDE / Math.max(widthPx, heightPx)
+  const within = (scale: number) => Math.max(least, Math.min(most, scale))
+  const scale = within(size * within(resolveArenaFill() / pixelsPerUnit))
+  return { width: widthPx * scale, depth: heightPx * scale }
 }

@@ -66,10 +66,10 @@ describe('RoomMotionHint', () => {
     expect(screen.getByTestId('room-motion-hint')).toHaveTextContent(/blocked/i)
   })
 
-  it('points the player at the motion button when permission is not yet granted', () => {
+  it('says how to ask again when permission is not yet granted', () => {
     arrange({ motionMode: true, policy: 'own_dice', motion: { permissionState: 'prompt' } })
     render(<RoomMotionHint />)
-    expect(screen.getByTestId('room-motion-hint')).toHaveTextContent(/motion button/i)
+    expect(screen.getByTestId('room-motion-hint')).toHaveTextContent('Turn Shake off and on')
   })
 
   it('stays silent when motion is granted and the policy allows it', () => {

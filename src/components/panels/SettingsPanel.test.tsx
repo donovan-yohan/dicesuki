@@ -11,10 +11,6 @@ vi.mock('../../hooks/useHapticFeedback', () => ({
   }),
 }))
 
-vi.mock('./FlyoutPanel', () => ({
-  FlyoutPanel: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
-}))
-
 vi.mock('../ThemeSelector', () => ({
   ThemeSelector: () => null,
 }))

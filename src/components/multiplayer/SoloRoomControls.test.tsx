@@ -1,3 +1,4 @@
+import { usePlayerIdentityStore } from '../../store/usePlayerIdentityStore'
 import { fireEvent, render, screen } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -14,7 +15,7 @@ import { SoloRoomControls } from './SoloRoomControls'
 const navigateMock = vi.hoisted(() => vi.fn())
 vi.mock('react-router-dom', async () => {
   const actual = await vi.importActual<typeof import('react-router-dom')>('react-router-dom')
-  return { ...actual, useNavigate: () => navigateMock }
+  return { ...actual, useNavigate: () => navigateMock, useLocation: () => ({ pathname: '/' }) }
 })
 
 vi.mock('../../hooks/useCreateRoom', () => ({ useCreateRoom: vi.fn() }))
@@ -45,8 +46,8 @@ function die(id: string, overrides: Partial<MultiplayerDie> = {}): MultiplayerDi
   }
 }
 
-function renderControls() {
-  return render(
+function renderControls(mode: 'join' | 'create' = 'create') {
+  const view = render(
     <ThemeContext.Provider
       value={{
         currentTheme: defaultTheme,
@@ -56,14 +57,17 @@ function renderControls() {
         purchaseTheme: vi.fn(async () => true),
       }}
     >
-      <SoloRoomControls />
+      <SoloRoomControls onClose={vi.fn()} />
     </ThemeContext.Provider>,
   )
+  if (mode === 'create') fireEvent.click(screen.getByRole('button', { name: 'Create' }))
+  return view
 }
 
 describe('SoloRoomControls (go online)', () => {
   beforeEach(() => {
     useMultiplayerStore.getState().reset()
+    usePlayerIdentityStore.setState({ displayName: 'Mika' })
     clearPendingRoomSetup()
     createRoomMock.mockClear()
     navigateMock.mockClear()
@@ -140,9 +144,9 @@ describe('SoloRoomControls (go online)', () => {
   })
 
   it('browses existing rooms', () => {
-    renderControls()
+    renderControls('join')
     fireEvent.click(screen.getByTestId('go-online-browse'))
-    expect(navigateMock).toHaveBeenCalledWith('/rooms')
+    expect(navigateMock).toHaveBeenCalledWith({ pathname: '/' }, { state: { roomPicker: expect.any(String) } })
   })
 
   it('shows honest cold-start copy with elapsed time in the waking phase', () => {
@@ -173,9 +177,9 @@ describe('SoloRoomControls (go online)', () => {
     renderControls()
 
     expect(screen.getByTestId('go-online-create')).toBeDisabled()
-    expect(screen.getByTestId('go-online-browse')).toBeDisabled()
-
     fireEvent.click(screen.getByTestId('go-online-create'))
+    fireEvent.click(screen.getByRole('button', { name: 'Join' }))
+    expect(screen.getByTestId('go-online-browse')).toBeDisabled()
     expect(createRoomMock).not.toHaveBeenCalled()
     expect(consumePendingRoomSetup(CREATED_ROOM_ID)).toBeNull()
   })

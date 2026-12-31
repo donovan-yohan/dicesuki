@@ -34,7 +34,7 @@ function ownedD4(index: number) {
     appearance: { baseColor: '#2563eb', accentColor: '#ffffff', material: 'plastic' },
     vfx: {},
     name: `Blue d4 #${index}`,
-    isFavorite: false,
+    isFavorite: index === 1,
     isLocked: false,
     source: 'gacha_standard',
     assignedToRolls: [],
@@ -136,8 +136,9 @@ test.describe('basic dice at 390x844', () => {
       fullPage: false,
     })
 
-    // Owned first…
-    await page.getByTestId('dice-quick-slot-d4').click()
+    // The favorite explicitly requests a copy. The shape key adds a standard die.
+    await page.getByTestId('quick-slot-star-d4').click()
+    await page.getByRole('button', { name: 'Add favorite Blue d4 #1' }).click()
     await expect(room).toHaveAttribute('data-room-dice-count', '2')
     await expect(room).toHaveAttribute('data-room-basic-dice-count', '1')
 
@@ -171,7 +172,7 @@ test.describe('basic dice at 390x844', () => {
 
     const room = await openSoloRoom(page)
 
-    await page.getByRole('button', { name: 'My Dice Rolls' }).click()
+    await page.getByRole('button', { name: 'Saved rolls' }).click()
     await page.getByRole('button', { name: 'Roll Mixed d4s' }).click()
 
     // Six physical d4s: the four the player owns, plus two basics to make up
@@ -184,7 +185,7 @@ test.describe('basic dice at 390x844', () => {
     await expect(page.getByText('You ran out of owned dice, so 2 basic dice filled in.'))
       .toBeVisible()
     await expect(page.getByTestId('roll-grand-total'))
-      .not.toHaveText('?', { timeout: 60_000 })
+      .toHaveText(/^\d+$/, { timeout: 60_000 })
 
     await page.screenshot({
       path: 'e2e/screenshots/basic-dice-mixed-owned-and-basic-roll.png',
@@ -213,7 +214,7 @@ test.describe('basic dice at 390x844', () => {
 
     const room = await openSoloRoom(page)
 
-    await page.getByRole('button', { name: 'My Dice Rolls' }).click()
+    await page.getByRole('button', { name: 'Saved rolls' }).click()
     await page.getByRole('button', { name: 'Roll All mine' }).click()
 
     await expect(room).toHaveAttribute('data-room-dice-count', '4', { timeout: 60_000 })
@@ -222,10 +223,10 @@ test.describe('basic dice at 390x844', () => {
     await expect(page.getByTestId('roll-notice')).toHaveCount(0)
   })
 
-  test('a roll naming a die you no longer own degrades to a basic with a notice', async ({ page }) => {
+  test('a missing pin blocks the roll until the player replaces it on mobile', async ({ page }) => {
     test.setTimeout(180_000)
     await seedStorage(page, {
-      ownedD4Count: 1,
+      ownedD4Count: 2,
       savedRoll: {
         id: 'roll-dangling',
         name: 'Lost die',
@@ -246,14 +247,34 @@ test.describe('basic dice at 390x844', () => {
 
     const room = await openSoloRoom(page)
 
-    await page.getByRole('button', { name: 'My Dice Rolls' }).click()
-    await page.getByRole('button', { name: 'Roll Lost die' }).click()
-
-    // The whole roll still runs — the missing die becomes a basic one…
-    await expect(room).toHaveAttribute('data-room-dice-count', '2', { timeout: 60_000 })
-    await expect(room).toHaveAttribute('data-room-basic-dice-count', '1')
-    // …and the player is told why, instead of the roll failing.
-    await expect(page.getByText(/no longer in your collection/i)).toBeVisible()
+    await page.getByRole('button', { name: 'Saved rolls' }).click()
+    const roll = page.getByRole('button', { name: 'Roll Lost die' })
+    const issue = page.getByText('A d4 is unavailable. Choose another die.')
+    await expect(issue).toBeVisible()
+    await expect(roll).toBeDisabled()
+    await page.getByRole('button', { name: 'Edit roll', exact: true }).click()
+    const update = page.getByRole('button', { name: 'Update roll', exact: true })
+    await expect(update).toBeDisabled()
+    await page.getByRole('button', { name: 'Choose dice for 2d4' }).click()
+    const picker = page.getByTestId('roll-dice-picker')
+    await picker.getByRole('button', { name: /Remove unavailable die/ }).click()
+    await expect(picker.getByTestId('roll-dice-picker-summary')).toContainText('1 pinned, 1 auto')
+    await picker.getByRole('button', { name: 'Pin Blue d4 #2' }).click()
+    await expect(picker.getByTestId('roll-dice-picker-summary')).toContainText('2 pinned, 0 auto')
+    await picker.getByRole('button', { name: 'Done' }).click()
+    await update.click()
+    await expect(page.getByLabel('Roll name')).toHaveValue('Lost die')
+    await update.click()
+    await expect(roll).toBeEnabled()
+    await expect(page.locator('[data-roll-id="roll-dangling"]')).toContainText('Blue d4 #1, Blue d4 #2')
+    await expect(issue).toHaveCount(0)
+    await expect(room).toHaveAttribute('data-room-dice-types', 'd20')
+    await expect(room).toHaveAttribute('data-roll-started-sequence', '0')
+    await roll.click()
+    await expect(room).toHaveAttribute('data-room-dice-types', 'd4,d4', { timeout: 60_000 })
+    await expect(room).toHaveAttribute('data-room-basic-dice-count', '0')
+    await expect(page.getByTestId('roll-grand-total')).toHaveText(/^[2-8]$/, { timeout: 60_000 })
+    await expect(page.getByTestId('roll-notice')).toHaveCount(0)
   })
 })
 

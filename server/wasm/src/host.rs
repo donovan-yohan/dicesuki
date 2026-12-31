@@ -208,11 +208,11 @@ impl RoomHost {
                 }
             }
 
-            ClientMessage::SetArena { aspect } if self.joined => {
+            ClientMessage::SetArena { aspect, area } if self.joined => {
                 // The solo player is the room host, so presets work in solo too
                 // (Shared-ADR-009). The worker's tick loop broadcasts any moved
                 // dice; no explicit sim start needed here.
-                match self.room.set_arena(SOLO_PLAYER_ID, aspect) {
+                match self.room.set_arena(SOLO_PLAYER_ID, aspect, area) {
                     Ok(config) => self.room.broadcast(&ServerMessage::ArenaChanged { config }),
                     Err(err) => self.send_error(err.code(), &err.to_string()),
                 }

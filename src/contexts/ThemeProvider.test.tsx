@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
 import { useSettingsStore } from '../store/useSettingsStore'
 import { defaultTheme } from '../themes/tokens'
+import { interfaceVariables } from '../themes/interfaceVariables'
 import { THEME_REGISTRY } from '../themes/registry'
 import { useMultiplayerStore } from '../store/useMultiplayerStore'
 import { useEnvironmentTheme } from '../hooks/useEnvironmentTheme'
@@ -37,19 +38,18 @@ describe('ThemeProvider', () => {
   })
 
   it.each([
-    ['fantasy-earth', 'sunlit-glade-cel', 'woodland', 'woodland'],
-    ['critter-forest', 'sunlit-glade-cel', 'woodland', 'woodland'],
-    ['sunlit-glade', 'sunlit-glade-cel', 'woodland', 'woodland'],
-    ['dungeon-castle', 'monster-dungeon', 'monster-dungeon', 'monster-dungeon'],
-    ['neon-cyber-city', 'cyberpunk-cutline', 'cyberpunk', 'cyberpunk-alley'],
-  ])('resolves stored %s to %s paint and environment without rewriting settings', (legacyId, canonicalId, skin, kind) => {
+    ['fantasy-earth', 'sunlit-glade-cel', 'woodland'],
+    ['critter-forest', 'sunlit-glade-cel', 'woodland'],
+    ['sunlit-glade', 'sunlit-glade-cel', 'woodland'],
+    ['dungeon-castle', 'monster-dungeon', 'monster-dungeon'],
+    ['neon-cyber-city', 'cyberpunk-cutline', 'cyberpunk-alley'],
+  ])('resolves stored %s to %s paint and environment without rewriting settings', (legacyId, canonicalId, kind) => {
     useSettingsStore.setState({ themeId: legacyId })
     render(<ThemeProvider><ThemeControls /></ThemeProvider>)
 
     expect(screen.getByTestId('active-theme')).toHaveTextContent(canonicalId)
     expect(screen.getByTestId('environment-kind')).toHaveTextContent(kind)
     expect(document.documentElement.dataset.theme).toBe(canonicalId)
-    expect(document.documentElement.dataset.uiSkin).toBe(skin)
     expect(document.documentElement.style.getPropertyValue('--color-surface')).toBe(
       THEME_REGISTRY.find(theme => theme.id === canonicalId)!.tokens.colors.surface,
     )
@@ -62,13 +62,13 @@ describe('ThemeProvider', () => {
 
     act(() => useSettingsStore.setState({ themeId: 'neon-cyber-city' }))
     expect(screen.getByTestId('active-theme')).toHaveTextContent('cyberpunk-cutline')
-    expect(document.documentElement.dataset.uiSkin).toBe('cyberpunk')
+    expect(document.documentElement.dataset.theme).toBe('cyberpunk-cutline')
     expect(screen.getByTestId('environment-kind')).toHaveTextContent('cyberpunk-alley')
     expect(useSettingsStore.getState().themeId).toBe('neon-cyber-city')
 
     act(() => useSettingsStore.setState({ themeId: 'unknown-remote-theme' }))
     expect(screen.getByTestId('active-theme')).toHaveTextContent('default')
-    expect(document.documentElement.dataset.uiSkin).toBe('classic')
+    expect(document.documentElement.dataset.theme).toBe('default')
     expect(screen.getByTestId('environment-kind')).toHaveTextContent('classic')
     expect(useSettingsStore.getState().themeId).toBe('unknown-remote-theme')
   })
@@ -99,24 +99,14 @@ describe('ThemeProvider', () => {
     expect(useSettingsStore.getState().themeId).toBe('monster-dungeon')
   })
 
-  it.each(THEME_REGISTRY)('publishes $id paint, font and effect roles without changing theme authority', (theme) => {
+  it.each(THEME_REGISTRY)('puts the whole look of $id on the page', (theme) => {
     useSettingsStore.setState({ themeId: theme.id })
     render(<ThemeProvider><ThemeControls /></ThemeProvider>)
-    const root = document.documentElement
-    expect(root.dataset.theme).toBe(theme.id)
-    expect(root.style.getPropertyValue('--font-family-primary')).toBe(theme.tokens.typography.fontFamily.primary)
-    expect(root.style.getPropertyValue('--font-family-mono')).toBe(theme.tokens.typography.fontFamily.mono)
-    expect(root.style.getPropertyValue('--border-radius-md')).toBe(theme.tokens.effects.borderRadius.md)
-    expect(root.style.getPropertyValue('--gradient-primary')).toBe(theme.tokens.effects.gradients.primary)
-    expect(root.style.getPropertyValue('--color-surface')).toBe(theme.tokens.colors.surface)
-    expect(root.style.getPropertyValue('--color-on-accent')).toBe(theme.tokens.colors.onAccent)
-    const skins: Record<string, string> = {
-      'sunlit-glade-cel': 'woodland',
-      'cyberpunk-cutline': 'cyberpunk',
-      'monster-dungeon': 'monster-dungeon',
+    const { dataset, style } = document.documentElement
+    expect(dataset.theme).toBe(theme.id)
+    for (const [name, value] of Object.entries(interfaceVariables(theme))) {
+      expect(style.getPropertyValue(name), name).toBe(value)
     }
-    expect(root.dataset.uiSkin).toBe(skins[theme.id] ?? 'classic')
-    expect(screen.getByTestId('active-theme')).toHaveTextContent(theme.id)
   })
 
   it('applies each selected theme immediately', () => {

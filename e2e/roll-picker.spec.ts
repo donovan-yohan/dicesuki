@@ -11,8 +11,7 @@ import { expect, test, type Page } from '@playwright/test'
  * percentile copy (`src/components/panels/saved-rolls/RollBuilder.test.tsx`).
  *
  * What only a browser can show, and so lives here: that the SELECTED state is
- * really painted (jsdom computes no outline, so the "clear selected state" the
- * PO asked for is unfalsifiable there), that the dialog composes with the
+ * really painted with contrasting fill and text, that the dialog composes with the
  * saved-rolls sheet's own Escape/z-band without either dismissing the other,
  * that it is usable at 360x640, and that a pinned die actually reaches the
  * table through the live wasm room instead of being substituted by a basic.
@@ -77,16 +76,17 @@ async function openBuilder(page: Page) {
     'true',
     { timeout: 60_000 },
   )
-  await page.getByRole('button', { name: 'My Dice Rolls' }).click()
-  await page.getByRole('button', { name: /Create New Roll/i }).click()
-  await expect(page.getByLabel('Roll name')).toBeVisible()
+  await page.getByRole('button', { name: 'Saved rolls' }).click()
+  await page.getByRole('button', { name: 'New roll', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Add 1 D20 die' })).toBeVisible()
 }
 
 /** Add a d20 entry of `count` dice and open its picker. */
 async function openPickerForD20(page: Page, count: 1 | 4 = 1) {
-  await page.getByRole('button', {
-    name: count === 1 ? 'Add 1 D20 die' : `Add ${count} D20 dice`,
-  }).click()
+  await page.getByRole('button', { name: 'Add 1 D20 die' }).click()
+  for (let i = 1; i < count; i++) {
+    await page.getByRole('button', { name: 'One more die' }).click()
+  }
   await page.getByTestId('dice-entry-picker-trigger').click()
   const picker = page.getByTestId('roll-dice-picker')
   await expect(picker).toBeVisible()
@@ -97,7 +97,7 @@ for (const viewport of VIEWPORTS) {
   test.describe(`roll dice picker at ${viewport.label}`, () => {
     test.use({ viewport: { width: viewport.width, height: viewport.height } })
 
-    test('paints a pinned die as selected, by outline and by label', async ({ page }) => {
+    test('paints a pinned die as selected, by contrast and by label', async ({ page }) => {
       test.setTimeout(180_000)
       await seedOwnedDice(page, 3)
       await openBuilder(page)
@@ -105,29 +105,28 @@ for (const viewport of VIEWPORTS) {
       const picker = await openPickerForD20(page, 4)
       await expect(picker.getByTestId('roll-dice-picker-summary')).toContainText('0 pinned, 4 auto')
 
-      const tile = picker.getByRole('button', { name: 'Pin Owned d20 #3' })
+      const tile = picker.getByRole('button', { name: 'Pin Owned d20 #3', exact: true })
       await expect(tile).toHaveAttribute('aria-pressed', 'false')
       await expect(tile).toHaveAttribute('data-pinned', 'false')
 
-      // Unpinned tiles must not already look selected, or "selected" says nothing.
-      const before = await tile.evaluate((el) => getComputedStyle(el).outlineWidth)
-      expect(Number.parseFloat(before)).toBeLessThan(3)
-
-      // Act
+      const before = await tile.evaluate(element => ({
+        ink: getComputedStyle(element).color,
+        fill: getComputedStyle(element).backgroundColor,
+      }))
       await tile.click()
 
-      // Assert — pressed state, a real painted outline, and a text badge, so the
-      // selection survives both a screen reader and a greyscale render.
+      // The selected card inverts the fill, not just the checkmark. A nearby
+      // unselected die must retain its original ink and background.
       const pinned = picker.getByRole('button', { name: 'Unpin Owned d20 #3' })
       await expect(pinned).toHaveAttribute('aria-pressed', 'true')
       await expect(pinned).toHaveAttribute('data-pinned', 'true')
       await expect(pinned).toContainText('Pinned')
-      const after = await pinned.evaluate((el) => {
-        const style = getComputedStyle(el)
-        return { width: Number.parseFloat(style.outlineWidth), style: style.outlineStyle }
-      })
-      expect(after.width).toBeGreaterThanOrEqual(3)
-      expect(after.style).toBe('solid')
+      await expect(pinned).toHaveCSS('background-color', before.ink)
+      await expect(pinned).not.toHaveCSS('color', before.ink)
+      expect(before.fill).not.toBe(before.ink)
+      const unpinned = picker.getByRole('button', { name: 'Pin Owned d20 #2', exact: true })
+      await expect(unpinned).toHaveCSS('background-color', before.fill)
+      await expect(unpinned).toHaveCSS('color', before.ink)
 
       await expect(picker.getByTestId('roll-dice-picker-summary')).toContainText('1 pinned, 3 auto')
 
@@ -148,11 +147,13 @@ for (const viewport of VIEWPORTS) {
       await openBuilder(page)
 
       const picker = await openPickerForD20(page)
+      await expect(picker.getByRole('button', { name: 'Close dice picker' })).toBeFocused()
       await page.keyboard.press('Escape')
 
       // The picker goes; the sheet behind it stays. One Escape, one dialog.
       await expect(picker).toHaveCount(0)
-      await expect(page.getByLabel('Roll name')).toBeVisible()
+      await expect(page.getByTestId('dice-entry-picker-trigger')).toBeFocused()
+      await expect(page.getByRole('button', { name: 'Select 1d20' })).toBeVisible()
     })
 
     test('the dice pool shows accurate polyhedron icons, not placeholders', async ({ page }) => {
@@ -162,7 +163,8 @@ for (const viewport of VIEWPORTS) {
 
       // Every quick-dice tile draws an icon, and none of them is the old plain
       // circle (d20) or flat rect (d6) the redraw replaced.
-      const pool = page.getByRole('heading', { name: 'Quick Dice' }).locator('..')
+      const pool = page.getByRole('button', { name: /^Add 1 D\d+ (die|roll)$/ })
+      await expect(pool).toHaveCount(7)
       await expect(pool.locator('svg')).toHaveCount(7)
       await expect(pool.locator('svg circle')).toHaveCount(0)
       await expect(pool.locator('svg rect')).toHaveCount(0)
@@ -203,6 +205,7 @@ test.describe('nested dialogs keep focus and Escape', () => {
 
     const inspector = page.getByTestId('hero-die-inspector')
     await expect(inspector).toBeVisible()
+    await expect(inspector.getByRole('button', { name: 'Close die inspector' })).toBeFocused()
 
     // Far more presses than the inspector has focusable controls: a trap that
     // leaks reaches the sheet or the HUD well before this finishes.
@@ -228,7 +231,7 @@ test.describe('a pinned die reaches the table', () => {
 
   test('rolls the pinned owned dice instead of substituting basics', async ({ page }) => {
     test.setTimeout(180_000)
-    await seedOwnedDice(page, 2)
+    await seedOwnedDice(page, 3)
 
     await page.goto('/')
     const room = page.getByTestId('solo-room')
@@ -237,11 +240,10 @@ test.describe('a pinned die reaches the table', () => {
     await expect(room).toHaveAttribute('data-table-revealed', 'true', { timeout: 60_000 })
     await expect(page.getByTestId('startup-splash')).toHaveCount(0)
 
-    await page.getByRole('button', { name: 'My Dice Rolls' }).click()
-    await page.getByRole('button', { name: /Create New Roll/i }).click()
-    await page.getByLabel('Roll name').fill('Both pinned')
+    await page.getByRole('button', { name: 'Saved rolls' }).click()
+    await page.getByRole('button', { name: 'New roll', exact: true }).click()
 
-    // Arrange — a 2-die entry with BOTH slots pinned to real owned dice.
+    // Arrange — a 4-die entry with two slots pinned to real owned dice.
     const picker = await openPickerForD20(page, 4)
     const summary = picker.getByTestId('roll-dice-picker-summary')
     await expect(summary).toContainText('0 pinned, 4 auto')
@@ -250,19 +252,20 @@ test.describe('a pinned die reaches the table', () => {
     await picker.getByRole('button', { name: 'Pin Owned d20 #2' }).click()
     await expect(summary).toContainText('2 pinned, 2 auto')
     await picker.getByRole('button', { name: 'Done' }).click()
-    await expect(page.getByText('4d20 [2 specific]').first()).toBeVisible()
+    const source = page.getByTestId('dice-entry-picker-trigger')
+    await expect(source).toHaveAccessibleName('Choose dice for 4d20')
+    await expect(source).toHaveAccessibleDescription('Owned d20 #1, Owned d20 #2, 2 auto')
 
-    // Trim to exactly the two pinned dice, so any basic on the table is a
-    // substitution rather than auto fill.
-    const quantity = page.getByRole('textbox', { name: /quantity$/ }).first()
-    await quantity.click()
-    await quantity.press('Control+a')
-    await quantity.pressSequentially('2', { delay: 40 })
-    await quantity.blur()
-    await expect(page.getByText('2d20 [2 specific]').first()).toBeVisible()
+    const fewer = page.getByRole('button', { name: 'One fewer die' })
+    await fewer.click()
+    await fewer.click()
+    await expect(fewer).toBeDisabled()
+    await expect(source).toHaveAccessibleName('Choose dice for 2d20')
+    await expect(source).toHaveAccessibleDescription('Owned d20 #1, Owned d20 #2')
 
-    // Act
-    await page.getByRole('button', { name: /Save Roll/i }).click()
+    await page.getByRole('button', { name: 'Save roll', exact: true }).click()
+    await page.getByLabel('Roll name').fill('Both pinned')
+    await page.getByRole('button', { name: 'Save roll', exact: true }).click()
     await page.getByRole('button', { name: 'Roll Both pinned' }).click()
 
     // Assert — two d20s land and NEITHER is a basic, so both pinned ids
@@ -270,6 +273,10 @@ test.describe('a pinned die reaches the table', () => {
     await expect(room).toHaveAttribute('data-room-dice-count', '2', { timeout: 60_000 })
     await expect(room).toHaveAttribute('data-room-dice-types', 'd20,d20')
     await expect(room).toHaveAttribute('data-room-basic-dice-count', '0')
+    await expect.poll(() => page.evaluate(() => {
+      const table = JSON.parse(localStorage.getItem('dicesuki-solo-table:v1:guest') ?? 'null')
+      return table?.dice.map((die: { presentation: { inventoryDieId?: string } }) => die.presentation.inventoryDieId).sort()
+    })).toEqual(['die_owned_d20_1', 'die_owned_d20_2'])
     await expect(page.getByText(/no longer in your collection/)).toHaveCount(0)
 
     await page.screenshot({

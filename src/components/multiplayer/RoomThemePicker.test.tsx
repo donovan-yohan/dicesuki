@@ -94,11 +94,10 @@ describe('RoomThemePicker', () => {
     expect(onChange).toHaveBeenCalledWith(null)
   })
 
-  it('skins only picker paint and keeps the selected room scope separate', () => {
+  it('starts on each player\'s own theme without changing the room', () => {
     const onChange = vi.fn()
     render(<RoomThemePicker value={null} onChange={onChange} />)
     const none = screen.getByTestId('room-theme-card-none')
-    expect(none.style.backgroundColor).toBe('var(--ui-picker-surface)')
     expect(none).toHaveAttribute('aria-checked', 'true')
     expect(onChange).not.toHaveBeenCalled()
   })

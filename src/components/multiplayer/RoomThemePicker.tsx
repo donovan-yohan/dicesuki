@@ -14,6 +14,7 @@
  * every client fall back to their personal theme (see resolveRoomEnvironmentTheme).
  */
 
+import { Check } from 'lucide-react'
 import type { Theme } from '../../themes/tokens'
 import { getThemeById, THEME_REGISTRY } from '../../themes/registry'
 
@@ -69,13 +70,13 @@ function ThemeCard({
         theme.tokens.colors.accent,
         theme.environment.floor.color,
       ]
-    : ['#6b7280', '#9ca3af', '#4b5563']
+    : ['var(--color-primary)', 'var(--color-accent)', 'var(--color-background)']
 
   const preview = theme
     ? { background: cardBackground(theme) }
     : {
         background:
-          'repeating-linear-gradient(45deg, rgba(255,255,255,0.08) 0 6px, rgba(255,255,255,0.02) 6px 12px)',
+          'repeating-linear-gradient(45deg, var(--ds-key) 0 6px, var(--color-surface) 6px 12px)',
       }
 
   return (
@@ -87,15 +88,7 @@ function ThemeCard({
       data-testid={testId}
       disabled={disabled}
       onClick={onSelect}
-      className="flex flex-col overflow-hidden rounded-lg text-left transition-all"
-      style={{
-        border: selected
-          ? '2px solid var(--color-accent)'
-          : '1px solid var(--ui-roster-border)',
-        backgroundColor: 'var(--ui-picker-surface)',
-        cursor: disabled ? 'default' : 'pointer',
-        opacity: disabled && !selected ? 0.55 : 1,
-      }}
+      className="ds-choice flex flex-col"
     >
       {/* Mini preview strip built from theme identity */}
       <div
@@ -105,40 +98,16 @@ function ThemeCard({
       >
         <div className="absolute bottom-1 left-1 flex gap-1">
           {swatches.map((color, i) => (
-            <span
-              key={i}
-              className="rounded-full"
-              style={{
-                width: '10px',
-                height: '10px',
-                backgroundColor: color,
-                border: '1px solid rgba(0,0,0,0.35)',
-                boxShadow: '0 1px 2px rgba(0,0,0,0.4)',
-              }}
-            />
+            <span key={i} className="player-dot" style={{ backgroundColor: color }} />
           ))}
         </div>
         {selected && (
-          <span
-            className="absolute top-1 right-1 flex items-center justify-center rounded-full text-[10px]"
-            style={{
-              width: '16px',
-              height: '16px',
-              backgroundColor: 'var(--color-accent)',
-              color: 'var(--color-on-accent)',
-            }}
-            aria-hidden="true"
-          >
-            ✓
+          <span className="absolute top-1 right-1 grid size-4 place-items-center rounded-full bg-theme-accent text-theme-on-accent" aria-hidden="true">
+            <Check size={13} strokeWidth={3} />
           </span>
         )}
       </div>
-      <span
-        className="truncate px-2 py-1.5 text-xs font-medium"
-        style={{ color: 'var(--color-text-primary, #fff)' }}
-      >
-        {name}
-      </span>
+      <span className="w-full break-words px-2 py-2 text-sm font-semibold leading-tight">{name}</span>
     </button>
   )
 }
@@ -157,7 +126,7 @@ export function RoomThemePicker({
       aria-label={label}
       data-testid="room-theme-picker"
       className="grid gap-2"
-      style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(88px, 1fr))' }}
+      style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(min(116px, 100%), 1fr))' }}
     >
       <ThemeCard
         theme={null}

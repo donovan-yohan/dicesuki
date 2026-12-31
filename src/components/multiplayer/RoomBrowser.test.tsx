@@ -105,7 +105,8 @@ describe('RoomBrowser', () => {
     usePublicRoomsMock.mockReturnValue(result({ error: 'Could not load public rooms: boom' }))
     renderBrowser()
 
-    expect(screen.getByRole('alert')).toHaveTextContent('Could not load public rooms: boom')
+    expect(screen.getByRole('alert')).toHaveTextContent('Could not load public rooms')
+    expect(screen.getByRole('alert')).not.toHaveTextContent('boom')
   })
 
   it('paginates via next/prev when more pages exist', () => {

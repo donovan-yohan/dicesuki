@@ -13,8 +13,9 @@ import { executeMonsterIntent, quickActionState } from '../../lib/monsterManual/
 import { useMonsterManualSearch } from '../../hooks/useMonsterManualSearch'
 import type { Creature, CreatureAction, Intent, ProviderId, SystemId } from '../../lib/monsterManual/types'
 
-const field = 'field-focus-ring min-h-11 rounded-lg bg-theme-bg px-3 py-2 text-theme-text w-full'
-const button = 'field-focus-ring min-h-11 rounded-lg px-3 py-2 text-sm font-semibold bg-theme-accent text-theme-on-accent disabled:opacity-50 disabled:cursor-not-allowed'
+const field = 'ds-field'
+const quiet = 'ds-button text-sm'
+const button = 'ds-button ds-primary text-sm'
 interface Props { isOpen: boolean; onClose: () => void; embedded?: boolean; onAdd?: (creature: Creature) => void }
 interface Choices { mode?: string; ordinal?: number; damageChoice?: string }
 
@@ -137,9 +138,9 @@ export function MonsterManualPanel({ isOpen, onClose, embedded = false, onAdd }:
       <div className={detailVisible ? 'hidden lg:block space-y-4' : 'space-y-4'}>
         <div><label htmlFor={searchId} className="block text-sm font-semibold">Search creatures</label>
           <div className="flex gap-2 mt-1"><input id={searchId} className={field} type="search" placeholder="Name, e.g. Guard" value={query} onChange={e => setQuery(e.target.value)} maxLength={120} />
-            {query && <button className={`${button} bg-theme-bg text-theme-text`} onClick={() => setQuery('')}>Clear search</button>}</div>
+            {query && <button className={quiet} onClick={() => setQuery('')}>Clear search</button>}</div>
         </div>
-        <div className="grid grid-cols-2 gap-3">
+        <div className="ds-menus">
           <label className="text-sm">System<select className={`${field} mt-1`} value={system} onChange={e => setSystem(e.target.value as SystemId | 'all')}>
             <option value="all">All systems</option>{Object.entries(systemLabels).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
           </select></label>
@@ -153,7 +154,7 @@ export function MonsterManualPanel({ isOpen, onClose, embedded = false, onAdd }:
             const status = !online ? 'Offline' : ({ imported: 'Imported catalog', refreshing: 'Checking online source…', online: 'Online source verified', offline: 'Offline', unavailable: 'Source unavailable', changed: 'Source changed / could not validate' }[receipt.status])
             return <div key={p} className="flex flex-wrap items-center justify-between gap-2" data-provider={p} data-source-status={!online ? 'offline' : receipt.status}>
               <span className="min-w-0">{providerLabels[p]} · {status}</span>
-              <button className={`${button} bg-theme-bg text-theme-text`} disabled={receipt.status === 'refreshing'} onClick={() => void refresh(p)}>{['unavailable','changed','offline'].includes(receipt.status) ? 'Retry' : 'Refresh'}<span className="sr-only"> {providerLabels[p]}</span></button>
+              <button className={quiet} disabled={receipt.status === 'refreshing'} onClick={() => void refresh(p)}>{['unavailable','changed','offline'].includes(receipt.status) ? 'Retry' : 'Refresh'}<span className="sr-only"> {providerLabels[p]}</span></button>
             </div>
           })}
         </div>
@@ -173,14 +174,14 @@ export function MonsterManualPanel({ isOpen, onClose, embedded = false, onAdd }:
         </div>
         <div className={`${detailVisible ? '' : 'hidden lg:block'} min-w-0 space-y-4`}>
           {!selected ? <p className="text-theme-text-secondary">Select a creature to view its actions.</p> : <>
-            <button type="button" className={`${button} lg:hidden bg-theme-bg text-theme-text`} onClick={back}>Back to results</button>
+            <button type="button" className={`${quiet} lg:hidden`} onClick={back}>Back to results</button>
             <div className="space-y-2">
               <h3 ref={headingRef} tabIndex={-1} className="text-xl font-bold field-focus-ring rounded">{selected.name}</h3>
               <p className="text-sm text-theme-text-secondary">{selected.kind === 'npc' ? 'NPC' : 'Monster'} · {systemLabels[selected.system]}</p>
             </div>
             {!onAdd && <>
             <p id={busyId} role="status" className="text-sm text-theme-text-secondary">{starting ? 'Starting roll…' : state === 'rolling' ? 'Your dice are still rolling.' : state === 'disconnected' ? 'Room not connected. Reconnect to roll.' : 'Ready to roll.'}</p>
-            {error && <p role="alert" className="text-sm font-semibold text-theme-text bg-theme-bg rounded-lg p-3">{error}</p>}
+            {error && <p role="alert" className="text-sm font-semibold text-theme-text bg-theme-bg rounded-md p-3">{error}</p>}
             {lastAction && <p className="text-xs text-theme-text-muted break-words">Last action: {lastAction}</p>}
             <h3 className="font-semibold">Actions</h3>
             {selected.actions.map(a => actionRow(selected, a))}

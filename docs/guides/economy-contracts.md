@@ -366,7 +366,7 @@ Client wiring:
 | `src/components/ThemeSelector.tsx` | Gates priced themes: dollar prices, the "click to purchase" affordance, unowned priced themes, and the `purchaseTheme()` call itself. Inert today only because `ThemeProvider` dev-grants every theme id — which is precisely why it is gated before theme ownership becomes real. |
 
 Gated surfaces, all descendants of the `ShopPanel` mount unless noted: shop
-entry icon (top-right HUD), wallet/currency HUD, banner & pull screens, pull
+entry (table menu), wallet/currency HUD, banner & pull screens, pull
 progress/reveal overlays, pull CTAs, Stars→standard-roll conversion (both the
 shop section and the inline bottom sheet), the "how to earn more rolls" sheet,
 the odds/pity/fairness details modal, Lunar Pass card and its daily claim, Star

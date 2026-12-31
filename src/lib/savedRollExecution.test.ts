@@ -1,6 +1,6 @@
-import { executeMonsterIntent } from './monsterManual/execution'
+import { executeAdmittedRoll, executeMonsterIntent } from './monsterManual/execution'
 import { catalog } from './monsterManual/catalog'
-import { renderHook, waitFor } from '@testing-library/react'
+import { act, renderHook, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { useMultiplayerDiceBackend } from '../hooks/useMultiplayerDiceBackend'
@@ -12,7 +12,7 @@ import type { DiceShape } from './geometries'
 import type { DicePresentationMetadata } from './multiplayerMessages'
 import type { DiceEntry, SavedRoll } from '../types/savedRolls'
 import { useInventoryStore } from '../store/useInventoryStore'
-import { executePhysicalSavedRoll, type SavedRollBackend } from './savedRollExecution'
+import { executePhysicalSavedRoll, removeExplosionDice, type SavedRollBackend } from './savedRollExecution'
 import { aggregateSavedRollPlan, facesFromSettled } from './savedRollPlan'
 
 const OWNER = 'player-1'
@@ -166,11 +166,6 @@ function createFakeRoom(faceQueue: number[], autoSettle = true) {
     inventoryDieId?: string,
     presentation?: unknown,
   ): string | null {
-    // The real `useMultiplayerDiceBackend.addDie`/`addGenericDie` clear the
-    // saved-roll context on every spawn — including the executor's own
-    // follow-up-wave spawns. Reproducing it here is what pins the regression
-    // where wave tracking was torn down by the first reroll/explosion spawn.
-    useDiceStore.getState().clearActiveSavedRoll()
 
     if (failNextSpawn) {
       useMultiplayerStore.setState({
@@ -351,16 +346,236 @@ describe('executePhysicalSavedRoll', () => {
     vi.restoreAllMocks()
   })
 
+  it('drops the product and its HUD restart when the room removes the d8', async () => {
+    const room = createFakeRoom([4, 7])
+    const roll = makeRoll({})
+    roll.dice.push({ id: 'second', type: 'd8', quantity: 1, perDieBonus: 0 })
+    roll.formula = [{ entryId: 'entry-1' }, '*', { entryId: 'second' }]
+    await run(roll, room.backend)
+    await room.quiesce()
+    expect(activeTotal()).toBe(28)
+    vi.spyOn(useMultiplayerStore.getState(), 'sendMessage').mockImplementation(message => {
+      if (message.type === 'remove_dice') message.diceIds.forEach(id => room.backend.removeDie(id))
+      if (message.type === 'roll') room.backend.roll()
+    })
+    const { result, unmount } = renderHook(() => useMultiplayerDiceBackend())
+    result.current.removeDie('die-2')
+    unmount()
+    expect(useDiceStore.getState().activeSavedRoll).toBeNull()
+    expect(useDiceStore.getState().restartSavedRollExecution).toBeNull()
+    expect([...facesFromSettled(useDiceStore.getState().settledDice)]).toEqual([['die-1', 4]])
+    useMultiplayerStore.getState().roll()
+    await room.quiesce()
+    expect(useDiceStore.getState().rollHistory.map(row => row.sum)).toEqual([28, 4])
+  })
+
+  it('replaces only local faces and ignores peer removals during a saved roll', async () => {
+    const room = createFakeRoom([4])
+    useMultiplayerStore.setState({ dice: new Map([
+      ['peer', roomDie('peer', 'd20', 'other')], ['old', roomDie('old')],
+      ['moving', roomDie('moving', 'd8', 'other')],
+    ]) })
+    for (const [diceId, faceValue] of [['peer', 19], ['old', 3]] as const) {
+      useMultiplayerStore.getState().handleServerMessage({
+        type: 'die_settled', diceId, faceValue, position: [0, 0, 0], rotation: [0, 0, 0, 1],
+      })
+    }
+    useDiceStore.getState().markDiceRolling(['moving'], { ownRoll: false })
+    await run(makeRoll({}, 2), room.backend)
+    await room.quiesce()
+    expect([...facesFromSettled(useDiceStore.getState().settledDice)]).toEqual([['peer', 19], ['die-1', 4]])
+    expect(useDiceStore.getState().rollingDice.has('moving')).toBe(true)
+    useMultiplayerStore.getState().handleServerMessage({ type: 'dice_removed', diceIds: ['peer'] })
+    expect(activeTotal()).toBe(6)
+    expect(useDiceStore.getState().restartSavedRollExecution).toBeTypeOf('function')
+  })
+
+  it('keeps acknowledged waves and scores once when the panel observer throws', async () => {
+    const room = createFakeRoom([1, 6, 2])
+    const roll = makeRoll({ reroll: { condition: 'equals', value: 1 }, exploding: { on: 6 } }, 3)
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const onStart = vi.fn(() => { throw new Error('storage unavailable') })
+    await executeAdmittedRoll(roll, room.backend, onStart)
+    await room.quiesce()
+    expect(onStart).toHaveBeenCalledOnce()
+    expect(activeTotal()).toBe(11)
+    expect(useDiceStore.getState().rollHistory.map(row => row.sum)).toEqual([11])
+    expect(useDiceStore.getState().savedRollWavesPending).toBe(false)
+    expect(useDiceStore.getState().restartSavedRollExecution).toBeTypeOf('function')
+  })
+
+  it('keeps the base calculation when an async observer rejects', async () => {
+    const room = createFakeRoom([4])
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    await executeAdmittedRoll(makeRoll({}, 5), room.backend, async () => { throw new Error('observer') })
+    await room.quiesce()
+    expect(activeTotal()).toBe(9)
+    expect(useDiceStore.getState().rollHistory.map(row => row.sum)).toEqual([9])
+  })
+
+  it('stops a pending replacement when a different planned die is removed', async () => {
+    const room = createFakeRoom([1, 4], false)
+    vi.mocked(room.backend.removeDie).mockImplementationOnce(() => {})
+    const execution = run(makeRoll({ quantity: 2, reroll: { condition: 'equals', value: 1 } }), room.backend)
+    await waitFor(() => expect(room.backend.roll).toHaveBeenCalledOnce())
+    room.settle('die-1')
+    room.settle('die-2')
+    await waitFor(() => expect(room.backend.removeDie).toHaveBeenCalledWith('die-1'))
+    useMultiplayerStore.getState().handleServerMessage({ type: 'dice_removed', diceIds: ['die-2', 'die-1'] })
+    await execution
+    expect(useDiceStore.getState().activeSavedRoll).toBeNull()
+    expect(useDiceStore.getState().restartSavedRollExecution).toBeNull()
+    expect(room.spawnLog).toHaveLength(2)
+  })
+
+  /** The real hand controls, answered by this test's room. */
+  function byHand(room: ReturnType<typeof createFakeRoom>) {
+    vi.spyOn(useMultiplayerStore.getState(), 'spawnDice').mockImplementation(type => room.backend.addGenericDie(type))
+    vi.spyOn(useMultiplayerStore.getState(), 'removeDice').mockImplementation(ids => ids.forEach(id => room.backend.removeDie(id)))
+    vi.spyOn(useMultiplayerStore.getState(), 'sendMessage').mockImplementation(() => { room.backend.roll() })
+    return renderHook(() => useMultiplayerDiceBackend()).result.current
+  }
+  const history = () => useDiceStore.getState().rollHistory
+
+  it('clearing the table stops pending waves and forgets restart', async () => {
+    const room = createFakeRoom([6], false)
+    const execution = run(makeRoll({ exploding: { on: 6 } }), room.backend)
+    await waitFor(() => expect(room.backend.roll).toHaveBeenCalledOnce())
+    byHand(room).clearAll()
+    expect(useDiceStore.getState().activeSavedRoll).toBeNull()
+    expect(useDiceStore.getState().restartSavedRollExecution).toBeNull()
+    expect(useDiceStore.getState().savedRollWavesPending).toBe(false)
+    room.settle('die-1')
+    await execution
+    expect(room.spawnLog).toHaveLength(1)
+  })
+
+  it.each(['addStandardDie', 'addGenericDie', 'addDie'] as const)(
+    '%s joins the loaded roll and is thrown and recorded with it', async action => {
+      const room = createFakeRoom([5, 4])
+      const table = byHand(room)
+      await run(makeRoll({}, 3), room.backend)
+      await room.quiesce()
+      table[action]('d8')
+      await room.quiesce()
+      expect(useDiceStore.getState().activeSavedRoll?.name).toBe('Advanced roll')
+      expect(history()).toHaveLength(1)
+      table.roll()
+      await waitFor(() => expect(history()).toHaveLength(2))
+      expect(history()[1]).toMatchObject({ sum: 12, calculation: { name: 'Advanced roll', formula: '1d6 + 1d8 + 3' } })
+      expect(useDiceStore.getState().activeSavedRoll?.recipe).toMatchObject({ id: 'roll-1', createdAt: 1 })
+      table.roll()
+      await waitFor(() => expect(history()).toHaveLength(3))
+      expect(history()[2].calculation?.formula).toBe('1d6 + 1d8 + 3')
+    },
+  )
+
+  it('waits for an added die to land before recording the throw', async () => {
+    const room = createFakeRoom([5, 4], false)
+    const table = byHand(room)
+    await run(makeRoll({}, 3), room.backend)
+    room.settle('die-1')
+    table.addStandardDie('d8')
+    room.settle('die-2')
+    table.roll()
+    room.settle('die-1')
+    for (let i = 0; i < 20; i++) await Promise.resolve()
+    expect(history()).toHaveLength(0)
+    room.settle('die-2')
+    await waitFor(() => expect(history().map(row => row.sum)).toEqual([12]))
+  })
+
+  it('finishes an explosion that a hand-added die interrupted', async () => {
+    const room = createFakeRoom([6, 2, 3], false)
+    const execution = run(makeRoll({ exploding: { on: 6 } }), room.backend)
+    await waitFor(() => expect(room.backend.roll).toHaveBeenCalledOnce())
+    byHand(room).addStandardDie('d8')
+    room.settle('die-1')
+    await waitFor(() => expect(room.spawnLog).toHaveLength(3))
+    room.settle('die-3')
+    await execution
+    expect(activeTotal()).toBe(9)
+    expect(history().map(row => row.sum)).toEqual([9])
+  })
+
+  it('keeps the name and bonus when one of its dice is thrown out', async () => {
+    const room = createFakeRoom([5, 4, 2])
+    const table = byHand(room)
+    await run(makeRoll({ quantity: 3 }, 3), room.backend)
+    await room.quiesce()
+    table.removeDie('die-2')
+    expect(useDiceStore.getState().activeSavedRoll?.name).toBe('Advanced roll')
+    table.roll()
+    await waitFor(() => expect(history()).toHaveLength(2))
+    expect(history()[1]).toMatchObject({ sum: 10, calculation: { name: 'Advanced roll', formula: '2d6 + 3' } })
+  })
+
+  it('forgets a formula that has lost one of its terms', async () => {
+    const room = createFakeRoom([5, 4])
+    const roll = makeRoll({})
+    roll.dice.push({ id: 'second', type: 'd4', perDieBonus: 0, quantity: 1 })
+    roll.formula = [{ entryId: 'entry-1' }, '*', { entryId: 'second' }]
+    const table = byHand(room)
+    await run(roll, room.backend)
+    await room.quiesce()
+    table.removeDie('die-2')
+    expect(useDiceStore.getState().activeSavedRoll).toBeNull()
+    expect(useDiceStore.getState().restartSavedRollExecution).toBeNull()
+  })
+
+  it('scores the grouped formula after keep/drop, with one matching history record', async () => {
+    const room = createFakeRoom([2, 5, 3])
+    const roll = makeRoll({ rollCount: 2, perDieBonus: 1 }, -2)
+    roll.dice.push({ id: 'second', type: 'd4', perDieBonus: 0, quantity: 1 })
+    roll.formula = ['(', { entryId: 'entry-1' }, '+', 4, ')', '*', { entryId: 'second' }]
+    await run(roll, room.backend)
+    await room.quiesce()
+    expect(activeTotal()).toBe(28)
+    expect(useDiceStore.getState().rollHistory.map(item => item.sum)).toEqual([28])
+    roll.name = 'Edited later'
+    roll.formula[3] = 5
+    expect(useDiceStore.getState().rollHistory[0].calculation).toEqual({
+      name: 'Advanced roll', formula: '(2(d6+1) kh1 + 4) × 1d4 - 2',
+    })
+  })
+
+  it('keeps an explicit dice set through a reroll and exposes the recipe for the result editor', async () => {
+    const room = createFakeRoom([1, 5])
+    const roll = makeRoll({ standardThemeId: 'monster-dungeon', reroll: { condition: 'equals', value: 1 } })
+    await run(roll, room.backend)
+    await room.quiesce()
+    expect(room.backend.addDie).not.toHaveBeenCalled()
+    expect(vi.mocked(room.backend.addGenericDie).mock.calls).toEqual([
+      ['d6', undefined, 'monster-dungeon'], ['d6', undefined, 'monster-dungeon'],
+    ])
+    expect(useDiceStore.getState().activeSavedRoll?.recipe).toEqual(roll)
+    expect(activeTotal()).toBe(5)
+  })
+
+  it('rejects a broken formula before clearing or spawning anything', async () => {
+    const room = createFakeRoom([4])
+    const roll = makeRoll({})
+    roll.formula = [{ entryId: 'missing' }]
+    await expect(run(roll, room.backend)).rejects.toThrow()
+    expect(room.backend.clearAll).not.toHaveBeenCalled()
+    expect(room.spawnLog).toEqual([])
+  })
+
   it('scores direct catalog Dragon Bite zero as ten plus its source bonus', async () => {
     const dragon=catalog.find(c=>c.name==='Young Red Dragon')!
     const bite=dragon.actions.find(a=>a.name==='Bite')!
     const damage=bite.damage.find(d=>d.recipe.sides===10)!
-    const room=createFakeRoom([0,6])
+    const room=createFakeRoom([0,6,0,6])
     await executeMonsterIntent(dragon,{role:'damage',actionId:bite.id,componentId:damage.id},room.backend,()=>{})
     await room.quiesce()
     expect(activeTotal()).toBe(22)
     expect(useDiceStore.getState().rollHistory).toHaveLength(1)
     expect(useDiceStore.getState().rollHistory[0].sum).toBe(22)
+    const recipe = useDiceStore.getState().activeSavedRoll!.recipe!
+    const edited = { ...recipe, flatBonus: recipe.flatBonus + 1 }
+    await executePhysicalSavedRoll(edited, { backend: room.backend, ownerId: OWNER })
+    await room.quiesce()
+    expect(activeTotal()).toBe(23)
   })
 
   it.each([
@@ -606,6 +821,8 @@ describe('executePhysicalSavedRoll', () => {
     useMultiplayerStore.getState().handleServerMessage({ type: 'dice_removed', diceIds: ['die-1'] })
     for (let i = 0; i < 10; i++) await Promise.resolve()
     expect(useDiceStore.getState().savedRollWavesPending).toBe(false)
+    expect(useDiceStore.getState().activeSavedRoll).toBeNull()
+    expect(useDiceStore.getState().restartSavedRollExecution).toBeNull()
     await execution
     expect(useDiceStore.getState().rollHistory).toHaveLength(0)
   })
@@ -824,6 +1041,38 @@ describe('executePhysicalSavedRoll', () => {
   })
 
   describe('exploding', () => {
+    it('resets to the dice it asked for, which can then explode again', async () => {
+      const room = createFakeRoom([6, 3, 6, 2, 6, 1, 5])
+      await run(makeRoll({ quantity: 2, exploding: { on: 'max', limit: 2 } }, 3), room.backend)
+      await room.quiesce()
+      const [first, second, ...extra] = room.spawnLog.map(die => die.id)
+      expect(extra).toHaveLength(2)
+      expect(activeTotal()).toBe(6 + 6 + 2 + 3 + 3)
+
+      const original = useMultiplayerStore.getState().removeDice
+      const removeDice = vi.fn((diceIds: string[]) => {
+        useMultiplayerStore.getState().handleServerMessage({ type: 'dice_removed', diceIds } as never)
+      })
+      useMultiplayerStore.setState({ removeDice })
+      removeExplosionDice()
+      expect(removeDice).toHaveBeenCalledExactlyOnceWith(extra)
+      expect([...useMultiplayerStore.getState().dice.keys()]).toEqual([first, second])
+      expect(activeTotal()).toBe(6 + 3 + 3)
+      expect(useDiceStore.getState().activeSavedRoll).toMatchObject({ name: 'Advanced roll', flatBonus: 3 })
+      // The score as thrown stays in history.
+      expect(useDiceStore.getState().rollHistory.map(row => row.sum)).toEqual([20])
+      removeExplosionDice()
+      expect(removeDice).toHaveBeenCalledOnce()
+      useMultiplayerStore.setState({ removeDice: original })
+
+      // Both explosions were spent on the first throw. The next one gets two more.
+      expect(useDiceStore.getState().restartSavedRollExecution!()).toBe(true)
+      room.backend.roll()
+      await waitFor(() => expect(useDiceStore.getState().rollHistory).toHaveLength(2))
+      expect(room.spawnLog).toHaveLength(6)
+      expect(activeTotal()).toBe(6 + 6 + 1 + 3 + 3)
+    })
+
     it('chains additional dice whose faces add to the original', async () => {
       // Arrange — d6 explodes on max: 6 then 6 then 2 stops the chain
       const room = createFakeRoom([6, 6, 2])
@@ -1126,7 +1375,7 @@ describe('executePhysicalSavedRoll', () => {
     })
   })
 
-  describe('wave tracking survives the backend clearing the saved-roll context', () => {
+  describe('wave tracking across executor-owned table edits', () => {
     it('keeps the plan and one history row across reroll and explosion waves', async () => {
       // Arrange — a roll that needs BOTH follow-up waves
       const room = createFakeRoom([1, 6, 6, 2])
@@ -1149,7 +1398,7 @@ describe('executePhysicalSavedRoll', () => {
       expect(activeTotal()).toBe(14)
     })
 
-    it('survives the REAL backend, whose spawns clear activeSavedRoll', async () => {
+    it('survives the real backend through an explosion', async () => {
       // Arrange — drive useMultiplayerDiceBackend itself, stubbing only the
       // protocol send, so the production side effects are all present.
       const spawned: string[] = []
@@ -1190,13 +1439,11 @@ describe('executePhysicalSavedRoll', () => {
       })
 
       const { result } = renderHook(() => useMultiplayerDiceBackend())
-      // Exploding, not reroll: an explosion wave spawns a SECOND follow-up die,
-      // so the plan must survive two rounds of the backend clearing it — which
-      // is exactly the teardown this block exists to pin.
+      // The physical explosion spawn must not invalidate its own plan.
       const roll = makeRoll({ quantity: 1, exploding: { on: 'max' } })
 
       // Act
-      await executePhysicalSavedRoll(roll, { backend: result.current, ownerId: OWNER })
+      await act(() => executePhysicalSavedRoll(roll, { backend: result.current, ownerId: OWNER }))
       await waitFor(() => {
         expect(useDiceStore.getState().settledDice.has('real-2')).toBe(true)
       })
@@ -1624,7 +1871,7 @@ describe('executePhysicalSavedRoll', () => {
         }],
       }
 
-      await executePhysicalSavedRoll(roll, { backend: result.current, ownerId: OWNER })
+      await act(() => executePhysicalSavedRoll(roll, { backend: result.current, ownerId: OWNER }))
       await waitFor(() => {
         expect(useDiceStore.getState().savedRollWavesPending).toBe(false)
       })
@@ -1680,6 +1927,25 @@ describe('executePhysicalSavedRoll', () => {
       expect(room.backend.clearAll).not.toHaveBeenCalled()
     })
 
+    it('keeps the name and bonus when the room answers the throw late', async () => {
+      vi.useFakeTimers()
+      try {
+        const room = createFakeRoom([5, 4])
+        vi.mocked(room.backend.roll).mockImplementationOnce(() => {})
+        const execution = expect(run(makeRoll({ quantity: 2 }, 3), room.backend)).rejects.toThrow('Timed out')
+        await vi.advanceTimersByTimeAsync(5_001)
+        await execution
+
+        room.backend.roll()
+        await vi.advanceTimersByTimeAsync(10)
+        expect(useDiceStore.getState().activeSavedRoll?.name).toBe('Advanced roll')
+        expect(activeTotal()).toBe(12)
+        expect(useDiceStore.getState().rollHistory.map(row => row.sum)).toEqual([12])
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
     it('releases the wave latch when the base roll never starts', async () => {
       // Arrange — a roll WITH follow-up waves, whose `roll` is rejected by the
       // room (socket drop, room error, ack timeout, spawn-id mismatch).
@@ -1693,6 +1959,8 @@ describe('executePhysicalSavedRoll', () => {
       // Assert — the wave sequence opened before `roll` must not stay open, or
       // every later roll is locked out for the rest of the session.
       expect(useDiceStore.getState().savedRollWavesPending).toBe(false)
+      expect(useDiceStore.getState().activeSavedRoll).toBeNull()
+      expect(useDiceStore.getState().restartSavedRollExecution).toBeNull()
     })
 
     it('still rolls normally after a failed base-roll acknowledgement', async () => {

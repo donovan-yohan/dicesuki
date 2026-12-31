@@ -1,4 +1,4 @@
-import { useLayoutEffect, useState } from 'react'
+import { useCallback, useLayoutEffect, useState } from 'react'
 import Scene from './Scene'
 import { DiceBackendProvider } from '../contexts/DiceBackendProvider'
 import { useMultiplayerDiceBackend } from '../hooks/useMultiplayerDiceBackend'
@@ -51,6 +51,11 @@ export function SoloRoom() {
     connectionStatus === 'connected' && localPlayerId !== null && engineConfig !== null
   const startupPhase: StartupPhase = connectionStatus === 'connected' ? 'room' : 'engine'
 
+  const start = useCallback(() => {
+    const { displayName, color } = usePlayerIdentityStore.getState()
+    connect(SOLO_ROOM_ID, displayName || 'You', color, undefined, 'worker')
+  }, [connect])
+
   // Open the solo worker room on mount; disconnect + reset on unmount. Reset and
   // connect are paired in ONE effect so React StrictMode's dev remount
   // (setup → cleanup → setup) reconnects cleanly: the cleanup's `disconnect()`
@@ -61,14 +66,13 @@ export function SoloRoom() {
     if (!scope) return
     useDiceStore.getState().reset()
     if (useMultiplayerStore.getState().connectionStatus === 'disconnected') {
-      const { displayName, color } = usePlayerIdentityStore.getState()
-      connect(SOLO_ROOM_ID, displayName || 'You', color, undefined, 'worker')
+      start()
     }
     return () => {
       disconnect()
       useDiceStore.getState().reset()
     }
-  }, [connect, disconnect, scope])
+  }, [start, disconnect, scope])
 
   const startupFailed =
     loadoutError !== null || connectionStatus === 'error' ||
@@ -79,8 +83,7 @@ export function SoloRoom() {
       if (!scope) return
       disconnect()
       useDiceStore.getState().reset()
-      const { displayName, color } = usePlayerIdentityStore.getState()
-      connect(SOLO_ROOM_ID, displayName || 'You', color, undefined, 'worker')
+      start()
     }
 
     return (

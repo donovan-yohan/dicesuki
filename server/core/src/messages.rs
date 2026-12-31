@@ -119,10 +119,14 @@ pub enum ClientMessage {
         angular_accel: [f32; 3],
     },
     /// Host-only: resize the shared arena to the given aspect ratio (width/height).
-    /// The server derives area-preserving bounds via `ArenaBounds::from_aspect` and
-    /// broadcasts the new `EngineConfig` (Shared-ADR-009).
+    /// The server derives the bounds and broadcasts the new `EngineConfig`
+    /// (Shared-ADR-009).
     SetArena {
         aspect: f32,
+        /// Floor area in square world units. Absent from clients that predate table
+        /// sizes, which get the standard area.
+        #[serde(default)]
+        area: Option<f32>,
     },
 }
 
@@ -665,6 +669,17 @@ mod tests {
         assert!(json.contains("\"diceId\":\"d1\""));
         assert!(json.contains("\"position\":[1.0,0.5,2.0]"));
         assert!(json.contains("\"impactSpeed\":6.5"));
+    }
+
+    #[test]
+    fn test_deserialize_set_arena_with_and_without_area() {
+        let read = |json| match serde_json::from_str::<ClientMessage>(json).unwrap() {
+            ClientMessage::SetArena { aspect, area } => (aspect, area),
+            other => panic!("Expected SetArena, got {other:?}"),
+        };
+        assert_eq!(read(r#"{"type":"set_arena","aspect":1.0,"area":225.0}"#), (1.0, Some(225.0)));
+        // Clients that predate table sizes send only the shape.
+        assert_eq!(read(r#"{"type":"set_arena","aspect":1.0}"#), (1.0, None));
     }
 
     #[test]

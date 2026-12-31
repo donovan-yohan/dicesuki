@@ -73,6 +73,24 @@ Feasibility (from a code audit) confirms the pieces:
   `room_state.config` already reflects `self.bounds`, so this holds once resize mutates
   `bounds`).
 
+### Table size is separate from shape (amended 2026/12/31)
+
+* `set_arena` MAY also carry a floor `area` in square world units. The server MUST derive the
+  bounds with `ArenaBounds::from_aspect_and_area`, which keeps the requested shape at every
+  limit: at least `ARENA_MIN_FLOOR_AREA` (a full batch still drops from under the lid), and no
+  side longer than twice `ARENA_MAX_HALF_EXTENT`.
+* A message without `area` MUST keep its old meaning (the standard 144 U² floor), so clients
+  that predate sizes still work. A server that predates `area` ignores it.
+* Physics constants and dice MUST NOT scale with the table. The camera fits the walls, so a
+  bigger floor is what draws the dice smaller.
+* The client offers Small, Medium, Large and Huge, which are 0.8, 1, 1.25 and 1.6 times the
+  standard length (`TABLE_SIZES`). In a shared room Medium is the standard floor. In solo it is
+  the floor that shows dice at the fixed on-screen scale (ADR 008).
+* A solo size is saved per device and MUST NOT sync. It is also the starting size of rooms made
+  on that device. A shared room's size belongs to the room and is never saved to a player.
+* Choosing a size or shape while creating a room MUST apply to the new room, not the solo table.
+  `MultiplayerRoom` sends `set_arena` before it spawns the carried dice.
+
 ### B. Solo rooms may use the same size presets
 
 * A solo room MAY expose the same size presets plus an **"auto" (fit window)** option.

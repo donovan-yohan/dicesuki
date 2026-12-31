@@ -1,492 +1,291 @@
-import { useId, useMemo, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
+import { Bookmark, ChevronRight, Dices, Minus, Plus } from 'lucide-react'
 import { nanoid } from 'nanoid'
-import { DicePool } from './DicePool'
-import { DiceEntryCard } from './DiceEntryCard'
+import { BottomSheet } from '../BottomSheet'
+import { DiceIcon } from '../../icons/DiceIcon'
 import { RollDicePicker } from './RollDicePicker'
+import { RollNameForm } from './RollNameForm'
+import { Expression, RollKeys, type PadPage } from './RollKeys'
 import { useInventoryStore } from '../../../store/useInventoryStore'
-import {
-  calculateSavedRollRange,
-  formatDiceEntry,
-  formatSavedRoll,
-  isSuccessCountingRoll,
-} from '../../../lib/diceHelpers'
+import { calculateSavedRollRange, formatDiceEntry, isSuccessCountingRoll } from '../../../lib/diceHelpers'
 import { ROLL_DICE_CAPACITY_MESSAGE, ROOM_DICE_CAPACITY } from '../../../config/roomCapacity'
-import { PERCENTILE_ONES_SHAPE } from '../../../lib/percentileRolls'
+import { createAnonymousRollSource, getEntrySlotSummary, getRollDiceCount, getSpecificDieIds, withRollSources } from '../../../lib/rollSources'
+import { diceIssue, diceLabel, diceThumbnail } from '../../../lib/rollDiceLabels'
+import { copiesAt, formulaError, MAX_FORMULA_TOKENS } from '../../../lib/rollFormula'
+import { setRule } from '../../../lib/diceRules'
+import { createEntriesFromTableDice, tableRoll } from '../../../lib/tableRoll'
 import {
-  createAnonymousRollSource,
-  createSpecificDieRollSource,
-  getRollDiceCount,
-  getSpecificDieIds,
-  withNormalizedRollSources,
-  withRollSources,
-} from '../../../lib/rollSources'
+  draftFor, isDie, padFor, pick, pressBackspace, pressClose, pressDie, pressOpen, pressOperator, putDie, putDigits,
+  rollFields, setCount, typedOver, type Draft, type Pad,
+} from '../../../lib/rollDraft'
 import type { DiceEntry, SavedRoll } from '../../../types/savedRolls'
-import type { InventoryDie } from '../../../types/inventory'
-import type { DiceShape } from '../../../lib/geometries'
+import type { DiceShape } from '../../../types/diceShape'
 import type { TableDieSummary } from '../../../types/tableDice'
 
+export type RollChanges = Omit<SavedRoll, 'id' | 'createdAt'>
 interface RollBuilderProps {
   initialRoll?: SavedRoll
   tableDice?: TableDieSummary[]
-  onSave: (roll: Omit<SavedRoll, 'id' | 'createdAt'>) => void
+  onSave: (roll: RollChanges, copy?: boolean) => void
   onCancel: () => void
+  onClose?: () => void
+  returnFocus?: () => HTMLElement | null
+  onRoll?: (roll: SavedRoll) => void
+  updating?: boolean
+  disabled?: boolean
+  error?: string | null
+  guest?: boolean
 }
 
-/**
- * Main roll builder component
- * Allows users to create custom dice rolls with bonuses
- */
-export function RollBuilder({ initialRoll, tableDice = [], onSave, onCancel }: RollBuilderProps) {
-  const [name, setName] = useState(initialRoll?.name || '')
-  const [description, setDescription] = useState(initialRoll?.description || '')
-  const [dice, setDice] = useState<DiceEntry[]>(initialRoll?.dice || [])
-  const [flatBonus, setFlatBonus] = useState(initialRoll?.flatBonus || 0)
-  const [nameTouched, setNameTouched] = useState(false)
-  // Which entry the dice picker is open for, by entry id. Held here rather than
-  // inside the card so the dialog is a sibling of the whole builder — a card
-  // deep in the scrolling list is a poor host for a full-screen overlay.
-  const [pickerEntryId, setPickerEntryId] = useState<string | null>(null)
-  const ownedDice = useInventoryStore((state) => state.dice)
+type Step = 'calculator' | 'name' | 'copy'
 
-  const fieldPrefix = useId()
-  const nameFieldId = `${fieldPrefix}-name`
-  const nameErrorId = `${fieldPrefix}-name-error`
-  const descriptionFieldId = `${fieldPrefix}-description`
-  const capacityMessageId = `${fieldPrefix}-capacity`
-  const successModeMessageId = `${fieldPrefix}-success-mode`
+/** Keys a keyboard can press, whichever page the keypad is on. */
+const OPERATOR_KEYS = { '+': '+', '-': '-', '*': '*', x: '*' } as const
 
-  const inventoryDiceById = useMemo(() => {
-    const map = new Map<string, InventoryDie>()
-    for (const die of ownedDice) {
-      map.set(die.id, die)
+function newDie(type: DiceShape, quantity = 1, percentile = false): DiceEntry {
+  return withRollSources({ id: nanoid(), type, quantity, perDieBonus: 0, ...(percentile && { percentile: true }) },
+    [createAnonymousRollSource(quantity)])
+}
+
+export function RollBuilder({
+  initialRoll, tableDice = [], onSave, onCancel, onRoll, onClose = onCancel,
+  updating = !!initialRoll?.id, disabled, error, guest = true, returnFocus,
+}: RollBuilderProps) {
+  const [original] = useState(() => initialRoll ?? tableRoll([]))
+  const [initial] = useState(() => draftFor(original))
+  const [pad, setPad] = useState<Pad>(() => padFor(initial))
+  const { draft, caret, picked } = pad
+  /** The number being typed, and the formula as it was before its first digit. */
+  const [typing, setTyping] = useState<{ from: Pad; digits: string } | null>(null)
+  const [page, setPage] = useState<PadPage>('dice')
+  const [undo, setUndo] = useState<Draft[]>([])
+  const [step, setStep] = useState<Step>('calculator')
+  const [picker, setPicker] = useState<DiceEntry | null>(null)
+  const [discard, setDiscard] = useState<'close' | 'back' | null>(null)
+  const [name, setName] = useState(original.name)
+  const [description, setDescription] = useState(original.description ?? '')
+  const [hint, setHint] = useState(() => formulaError(original) ? 'The original formula is unreadable. Rebuild it here or go back to keep it unchanged.' : '')
+  const owned = useInventoryStore(state => state.dice)
+  const problemId = useId()
+  const view = useRef<HTMLDivElement>(null)
+  const chooser = useRef<HTMLButtonElement>(null)
+  const picking = useRef(false)
+  const sourceId = useId()
+  const fields = rollFields(draft)
+  const preview = { ...original, ...fields }
+  const { dice } = fields
+  const active = draft.slice(0, caret).filter(isDie).at(-1) ?? draft.filter(isDie).at(-1)
+  const copies = active ? copiesAt(draft, draft.indexOf(active)) : 1
+  const total = getRollDiceCount(dice)
+  const over = total > ROOM_DICE_CAPACITY
+  const mixed = isSuccessCountingRoll(preview) && dice.some(die => !die.countSuccesses)
+  const issue = over ? `${ROLL_DICE_CAPACITY_MESSAGE}. This roll uses ${total}.`
+    : mixed ? 'This roll has no single total. Count successes on every entry, or on none of them.'
+    : !dice.length ? 'Add at least one die.'
+    : formulaError(preview) ?? diceIssue(dice, owned)
+  const editing = updating && step !== 'copy'
+  const saveText = editing ? 'Update roll' : 'Save roll'
+  const title = discard ? 'Discard changes?' : step !== 'calculator' ? saveText : original.dice.length || updating ? 'Edit roll' : 'New roll'
+  const dirty = draft !== initial || name !== original.name || description !== (original.description ?? '')
+  const problem = error || hint || (draft.length > 0 && issue)
+  const modal = picker ? 'picker' : discard ? 'discard' : step
+  const calculating = modal === 'calculator'
+  const range = !formulaError(preview) && dice.length > 0 ? calculateSavedRollRange(preview) : null
+
+  useLayoutEffect(() => {
+    const returning = picking.current
+    picking.current = modal === 'picker'
+    if (!view.current) return
+    const sheet = view.current.closest<HTMLElement>('[role="dialog"]')
+    const scroll = view.current.closest<HTMLElement>('[data-sheet-content]')
+    if (scroll) scroll.scrollTop = 0
+    if (returning) chooser.current?.focus()
+    else sheet?.focus({ preventScroll: true })
+  }, [modal])
+
+  function remember() {
+    setUndo(history => [...history.slice(-39), draft])
+  }
+
+  /** Name chosen dice an edit gave up, since a smaller count can only hold so many. */
+  function show(next: Pad) {
+    const kept = new Set(next.draft.filter(isDie).flatMap(getSpecificDieIds))
+    const terms = new Set(next.draft.filter(isDie).map(die => die.id))
+    const lost = draft.filter(isDie).filter(die => terms.has(die.id)).flatMap(getSpecificDieIds).filter(id => !kept.has(id))
+    setHint(lost.length ? `Removed from this roll: ${lost.map(id => owned.find(die => die.id === id)?.name ?? 'an owned die').join(', ')}` : '')
+    setPad(next)
+  }
+
+  function change(next: Pad) {
+    if (next.draft.length > MAX_FORMULA_TOKENS) { setHint('Remove a term to make room.'); return }
+    if (next.draft !== draft) remember()
+    show(next)
+    setTyping(null)
+  }
+
+  function typeDigit(digit: string) {
+    const from = typing?.from ?? pad
+    const digits = `${typing?.digits ?? typedOver(pad)}${digit}`.replace(/^0+(?=\d)/, '').slice(0, 7)
+    const next = putDigits(from, digits)
+    if (next.draft.length > MAX_FORMULA_TOKENS) { setHint('Remove a term to make room.'); return }
+    if (!typing) remember()
+    show(next)
+    setTyping({ from, digits })
+  }
+
+  function backspace() {
+    if (typing && typing.digits.length > 1) {
+      const digits = typing.digits.slice(0, -1)
+      show(putDigits(typing.from, digits))
+      setTyping({ ...typing, digits })
+    } else change(typing && !typedOver(typing.from) ? typing.from : pressBackspace(pad))
+  }
+
+  const typed = typing !== null
+  const openBracket = () => change(pressOpen(pad, typed))
+  const closeBracket = () => change(pressClose(pad))
+
+  function updateDie(entry: DiceEntry) {
+    const next = putDie(draft, entry)
+    const at = next.findIndex(term => isDie(term) && term.id === entry.id)
+    change(picked !== null ? { draft: next, picked: at, caret: at + 1 } : next.length === draft.length ? { ...pad, draft: next } : padFor(next))
+  }
+
+  const press = useRef<(event: KeyboardEvent) => void>(() => {})
+  press.current = event => {
+    if (event.ctrlKey || event.metaKey || event.altKey) return
+    const { key } = event
+    if (/^\d$/.test(key)) typeDigit(key)
+    else if (key in OPERATOR_KEYS) change(pressOperator(pad, OPERATOR_KEYS[key as keyof typeof OPERATOR_KEYS]))
+    else if (key === '(') openBracket()
+    else if (key === ')') closeBracket()
+    else if (key === 'Backspace') backspace()
+    else return
+    event.preventDefault()
+  }
+  useEffect(() => {
+    if (!calculating) return
+    const listen = (event: KeyboardEvent) => press.current(event)
+    window.addEventListener('keydown', listen)
+    return () => window.removeEventListener('keydown', listen)
+  }, [calculating])
+
+  function requestClose(intent: 'close' | 'back') {
+    if (discard) { setDiscard(null); return }
+    if (step === 'copy') { setStep('name'); return }
+    if (step !== 'calculator') { setStep('calculator'); return }
+    if (dirty) setDiscard(intent)
+    else if (intent === 'back') onCancel()
+    else onClose()
+  }
+
+  function pickTerm(index: number) {
+    setTyping(null)
+    setHint('')
+    setPad(pick(pad, index))
+    if (typeof draft[index] === 'number') setPage('numbers')
+  }
+
+  function addTable() {
+    change(padFor(draftFor({ ...original, formula: undefined, flatBonus: 0, dice: createEntriesFromTableDice(tableDice).map(entry => ({ ...entry, id: nanoid() })) })))
+  }
+
+  function save() {
+    if (issue || !name.trim()) return
+    const changes: RollChanges = {
+      ...fields, name: name.trim(), description: description.trim() || undefined,
+      isFavorite: original.isFavorite, tags: original.tags, damageType: original.damageType,
     }
-    return map
-  }, [ownedDice])
-
-  const handleAddDice = (type: DiceShape, quantity = 1) => {
-    const newEntry: DiceEntry = withRollSources({
-      id: nanoid(),
-      type,
-      quantity,
-      perDieBonus: 0,
-    }, [createAnonymousRollSource(quantity)])
-    setDice([...dice, newEntry])
+    if (step === 'copy') onSave(changes, true)
+    else onSave(changes)
   }
 
-  // Percentile (d100): each die is a d10tens + d10 PAIR combined to 1-100. The
-  // entry keeps `type: 'd10'` (the ones half) and carries the additive
-  // `percentile` flag — see src/lib/percentileRolls.ts.
-  const handleAddPercentile = (quantity = 1) => {
-    const newEntry: DiceEntry = withRollSources({
-      id: nanoid(),
-      type: PERCENTILE_ONES_SHAPE,
-      quantity,
-      perDieBonus: 0,
-      percentile: true,
-    }, [createAnonymousRollSource(quantity)])
-    setDice([...dice, newEntry])
-  }
-
-  const handleAddTableDice = () => {
-    const tableEntries = createEntriesFromTableDice(tableDice, inventoryDiceById)
-    if (tableEntries.length === 0) return
-    setDice([...dice, ...tableEntries])
-  }
-
-  const handleUpdateDice = (index: number, entry: DiceEntry) => {
-    const newDice = [...dice]
-    newDice[index] = withNormalizedRollSources(entry)
-    setDice(newDice)
-  }
-
-  const handleRemoveDice = (index: number) => {
-    setDice(dice.filter((_, i) => i !== index))
-    setPickerEntryId((openId) => (openId === dice[index]?.id ? null : openId))
-  }
-
-  const pickerEntryIndex = pickerEntryId === null
-    ? -1
-    : dice.findIndex((entry) => entry.id === pickerEntryId)
-  const pickerEntry = pickerEntryIndex === -1 ? null : dice[pickerEntryIndex]
-
-  // One inventory die is one physical die, so the picker must know which dice
-  // the roll's OTHER entries have already claimed.
-  const pinnedElsewhere = useMemo(() => {
-    if (!pickerEntry) return new Set<string>()
-    return new Set(
-      dice
-        .filter((entry) => entry.id !== pickerEntry.id)
-        .flatMap(getSpecificDieIds),
+  if (picker) {
+    return (
+      <RollDicePicker entry={picker} entryLabel={formatDiceEntry(picker, false)} ownedDice={owned}
+        pinnedElsewhere={new Set(dice.filter(die => die.id !== picker.id).flatMap(getSpecificDieIds))}
+        onChange={setPicker}
+        onClose={commit => {
+          if (commit && !draft.includes(picker)) updateDie(picker)
+          setPicker(null)
+        }} />
     )
-  }, [dice, pickerEntry])
-
-  const previewRoll: SavedRoll = {
-    id: initialRoll?.id ?? 'preview',
-    name: name.trim() || 'Unsaved roll',
-    description: description.trim() || undefined,
-    dice,
-    flatBonus,
-    createdAt: initialRoll?.createdAt ?? Date.now(),
-    isFavorite: initialRoll?.isFavorite,
-    tags: initialRoll?.tags,
-    damageType: initialRoll?.damageType,
   }
 
-  const preview = calculateSavedRollRange(previewRoll)
-  const formula = formatSavedRoll(previewRoll)
-
-  // Validation. The roll-wide dice total is what the room actually spawns, so it
-  // is the value bounded by ROOM_DICE_CAPACITY (per-entry counts are unbounded).
-  const totalDiceCount = getRollDiceCount(dice)
-  const isOverCapacity = totalDiceCount > ROOM_DICE_CAPACITY
-  const isNameMissing = name.trim().length === 0
-  const isDiceMissing = dice.length === 0
-  // Stay quiet on a pristine form, then surface what is still required as soon
-  // as the user engages with any part of the builder.
-  const showRequirements = nameTouched || name.length > 0 || dice.length > 0
-  const nameError = showRequirements && isNameMissing ? 'Roll name is required' : null
-  const diceError = showRequirements && isDiceMissing ? 'Add at least one die to this roll' : null
-  const capacityError = isOverCapacity
-    ? `${ROLL_DICE_CAPACITY_MESSAGE}. This roll uses ${totalDiceCount}.`
-    : null
-  // Success counting is a property of the whole roll (`isSuccessCountingRoll`),
-  // not of one entry: as soon as any entry counts successes the total becomes a
-  // count of successes, and the summing entries plus the flat bonus are
-  // discarded. Rather than let that happen silently, a mixed roll is invalid.
-  const isSuccessModeMixed = isSuccessCountingRoll(previewRoll)
-    && dice.some((entry) => entry.countSuccesses === undefined)
-  const successModeError = isSuccessModeMixed
-    ? 'This roll mixes counting successes with adding dice up, so it has no single '
-      + 'total. Count successes on every entry, or on none of them.'
-    : null
-  const canSave = !isNameMissing && !isDiceMissing && !isOverCapacity && !isSuccessModeMixed
-
-  const handleSave = () => {
-    setNameTouched(true)
-    if (!canSave) return
-
-    onSave({
-      name: name.trim(),
-      description: description.trim() || undefined,
-      dice,
-      flatBonus,
-      isFavorite: initialRoll?.isFavorite,
-      tags: initialRoll?.tags,
-      damageType: initialRoll?.damageType,
-    })
-  }
-
+  const explain = (
+    <>
+      <span className="sr-only" aria-live="polite">{over ? ROLL_DICE_CAPACITY_MESSAGE : ''}</span>
+      {problem && <p id={problemId} role={over ? undefined : 'alert'} data-testid={over ? 'roll-capacity-error' : mixed ? 'roll-success-mode-error' : undefined}
+        className="ds-inset p-3 text-sm font-bold">{problem}</p>}
+    </>
+  )
+  const slots = active && getEntrySlotSummary(active)
+  const thumbnail = active && diceThumbnail(active, owned)
+  const hasBack = step !== 'calculator' || !initialRoll || updating
+  const each = slots ? slots.total / copies : 0
+  const urgent = error || hint || (mixed && issue)
+  const status = (
+    <p id={problemId} role={urgent ? 'alert' : undefined} data-testid={over ? 'roll-capacity-error' : mixed ? 'roll-success-mode-error' : undefined}
+      data-problem={Boolean(urgent || over) || undefined}>
+      {urgent || (draft.length > 0 && issue) || (range && (range.open && preview.formula
+        ? 'Exploding dice can extend this range.' : `Range: ${range.min} - ${range.max}${range.open ? '+' : ''}`))}
+    </p>
+  )
   return (
-    <div className="flex flex-col gap-4 h-full overflow-y-auto pb-20 lg:pb-4">
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_22rem] lg:items-start lg:gap-6">
-        {/* Left column: identity, dice sources, and the roll's entries */}
-        <div className="flex flex-col gap-4 min-w-0" data-testid="roll-builder-compose-column">
-          {/* Roll identity fields */}
-          <div className="flex flex-col gap-3">
-            <div className="flex flex-col gap-1">
-              <label
-                htmlFor={nameFieldId}
-                className="text-xs font-semibold uppercase tracking-wide"
-                style={{ color: 'var(--color-text-secondary)' }}
-              >
-                Roll name
-              </label>
-              <input
-                id={nameFieldId}
-                type="text"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                onBlur={() => setNameTouched(true)}
-                placeholder="e.g. Greatsword Attack"
-                aria-invalid={nameError ? true : undefined}
-                aria-describedby={nameError ? nameErrorId : undefined}
-                className="field-focus-ring w-full px-3 py-2 rounded-lg text-base font-semibold placeholder:font-normal placeholder:text-[color:var(--color-text-muted)]"
-                style={{
-                  backgroundColor: 'var(--color-surface)',
-                  color: 'var(--color-text-primary)',
-                  border: `1px solid ${nameError ? 'var(--color-error)' : 'var(--color-border)'}`,
-                }}
-              />
-              {nameError && (
-                <p id={nameErrorId} className="text-xs" style={{ color: 'var(--color-error)' }}>
-                  {nameError}
-                </p>
-              )}
-            </div>
-
-            <div className="flex flex-col gap-1">
-              <label
-                htmlFor={descriptionFieldId}
-                className="text-xs font-semibold uppercase tracking-wide"
-                style={{ color: 'var(--color-text-secondary)' }}
-              >
-                Description
-              </label>
-              <textarea
-                id={descriptionFieldId}
-                rows={2}
-                value={description}
-                onChange={(e) => setDescription(e.target.value)}
-                placeholder="What this roll is for (optional)"
-                className="field-focus-ring w-full px-3 py-2 rounded-lg text-sm resize-y placeholder:text-[color:var(--color-text-muted)]"
-                style={{
-                  backgroundColor: 'var(--color-surface)',
-                  color: 'var(--color-text-primary)',
-                  border: '1px solid var(--color-border)',
-                }}
-              />
-            </div>
-          </div>
-
-          {/* Dice Pool */}
-          <DicePool onDiceSelect={handleAddDice} onPercentileSelect={handleAddPercentile} />
-
-          {/* Added Dice. Which physical dice fill an entry is decided in the
-              per-entry picker, not from a standing grid of owned dice — the
-              builder assembles the roll, the picker casts it (PO (g)). */}
-          <div className="flex flex-col gap-2">
-            <div className="flex items-center justify-between gap-2">
-              <h3 className="text-sm font-semibold" style={{ color: 'var(--color-text-primary)' }}>
-                Your Roll
-              </h3>
-              {tableDice.length > 0 && (
-                <button
-                  type="button"
-                  onClick={handleAddTableDice}
-                  className="h-8 px-3 rounded text-xs font-semibold"
-                  style={{
-                    backgroundColor: 'var(--ui-tint-16)',
-                    color: 'var(--color-accent)',
-                    border: '1px solid var(--ui-border-28)',
-                  }}
-                >
-                  Add Table ({tableDice.length})
-                </button>
-              )}
-            </div>
-
-            {/* Announced once, when the roll crosses the cap. The changing
-                count is deliberately kept out of the live region so typing a
-                quantity does not interrupt a screen reader on every keystroke. */}
-            <p className="sr-only" aria-live="polite">
-              {isOverCapacity ? ROLL_DICE_CAPACITY_MESSAGE : ''}
-            </p>
-
-            {capacityError && (
-              <p
-                id={capacityMessageId}
-                data-testid="roll-capacity-error"
-                className="text-sm px-3 py-2 rounded-lg"
-                style={{
-                  backgroundColor: 'rgba(239, 68, 68, 0.14)',
-                  border: '1px solid rgba(239, 68, 68, 0.4)',
-                  color: '#fecaca',
-                }}
-              >
-                {capacityError}
-              </p>
-            )}
-
-            {successModeError && (
-              <p
-                id={successModeMessageId}
-                data-testid="roll-success-mode-error"
-                className="text-sm px-3 py-2 rounded-lg"
-                style={{
-                  backgroundColor: 'rgba(239, 68, 68, 0.14)',
-                  border: '1px solid rgba(239, 68, 68, 0.4)',
-                  color: '#fecaca',
-                }}
-              >
-                {successModeError}
-              </p>
-            )}
-
-            {dice.length > 0 ? (
-              dice.map((entry, index) => (
-                <DiceEntryCard
-                  key={entry.id}
-                  entry={entry}
-                  onUpdate={(updated) => handleUpdateDice(index, updated)}
-                  onRemove={() => handleRemoveDice(index)}
-                  inventoryDiceById={inventoryDiceById}
-                  onOpenPicker={() => setPickerEntryId(entry.id)}
-                  isOverCapacity={isOverCapacity}
-                  capacityMessageId={isOverCapacity ? capacityMessageId : undefined}
-                  isSuccessModeMixed={isSuccessModeMixed}
-                  successModeMessageId={isSuccessModeMixed ? successModeMessageId : undefined}
-                />
-              ))
-            ) : (
-              <p
-                className="text-sm"
-                style={{ color: diceError ? 'var(--color-error)' : 'var(--color-text-muted)' }}
-              >
-                {diceError ?? 'Pick dice above to start building this roll.'}
-              </p>
-            )}
-          </div>
-        </div>
-
-        {/* Right column: totals and actions. Sticky on desktop so the preview
-            and Save stay in view while the entry list scrolls. */}
-        <div
-          className="flex flex-col gap-4 min-w-0 lg:sticky lg:top-0"
-          data-testid="roll-builder-summary-column"
-        >
-          {/* Flat Bonus */}
-          <div
-            className="flex flex-col gap-2 p-3 rounded-lg"
-            style={{
-              backgroundColor: 'var(--color-surface)',
-              border: '2px solid var(--color-border)',
-            }}
-          >
-            <label className="text-sm font-semibold" style={{ color: 'var(--color-text-primary)' }}>
-              Flat Bonus
-            </label>
-            <div className="flex items-center gap-2">
-              <button
-                onClick={() => setFlatBonus(flatBonus - 1)}
-                className="w-9 h-9 rounded flex items-center justify-center font-bold text-lg transition-all"
-                style={{
-                  backgroundColor: 'var(--color-background)',
-                  color: 'var(--color-text-primary)',
-                }}
-                aria-label="Decrease flat bonus"
-              >
-                −
+    <BottomSheet isOpen title={title} height={calculating ? 'min(760px, 95dvh)' : 'auto'} desktopClassName="ds-compact-sheet calculator-sheet" handleOnlyDrag constrainToViewport
+      returnFocus={returnFocus}
+      onClose={() => requestClose('close')} onBack={!discard && hasBack ? () => requestClose('back') : undefined}>
+      <div className={calculating ? 'roll-editor roll-calculator' : 'roll-editor'} ref={view}>
+        {discard ? (
+          <>
+            <button type="button" className="ds-button ds-primary" onClick={() => setDiscard(null)}>Keep editing</button>
+            <button type="button" className="ds-button ds-quiet" onClick={discard === 'back' ? onCancel : onClose}>Discard changes</button>
+          </>
+        ) : step === 'name' || step === 'copy' ? (
+          <RollNameForm preview={preview} owned={owned} editing={editing} invalid={!!issue} guest={guest}
+            name={name} onName={setName} description={description} onDescription={setDescription}
+            onCopy={() => setStep('copy')} onSave={save}>{explain}</RollNameForm>
+        ) : (
+          <>
+            <Expression pad={pad} currentDie={active?.id} status={status} onPick={pickTerm}
+              onUndo={undo.length ? () => { setPad(padFor(undo[undo.length - 1])); setUndo(undo.slice(0, -1)); setTyping(null); setHint('') } : undefined}
+              onAddTable={tableDice.length && !initialRoll ? addTable : undefined} />
+            <span className="sr-only" aria-live="polite">{over ? ROLL_DICE_CAPACITY_MESSAGE : ''}</span>
+            <div className="roll-source">
+              <button type="button" ref={chooser} className="ds-button ds-light choose-source" data-testid="dice-entry-picker-trigger" disabled={!active}
+                aria-haspopup="dialog" aria-describedby={sourceId} aria-label={active ? `Choose dice for ${formatDiceEntry(active, false)}` : 'Choose dice'}
+                onClick={() => active && setPicker(active)}>
+                {thumbnail ? <img src={thumbnail} alt="" className="size-8 shrink-0 rounded-full object-contain" />
+                  : <DiceIcon type={active?.type ?? 'd20'} size={26} tone="currentColor" />}
+                <span className="min-w-0 text-left">
+                  <span className="block">{slots?.total === 1 ? 'Choose die' : 'Choose dice'}</span>
+                  <span id={sourceId} className="block truncate text-xs font-bold">{active ? diceLabel(active, owned) || `Any ${active.percentile ? 'd100' : active.type}` : 'Nothing to roll yet'}</span>
+                </span>
+                <ChevronRight size={17} />
               </button>
-              <input
-                type="number"
-                value={flatBonus}
-                onChange={(e) => setFlatBonus(parseInt(e.target.value) || 0)}
-                aria-label="Flat bonus"
-                className="field-focus-ring flex-1 min-w-0 h-9 text-center rounded font-semibold text-lg"
-                style={{
-                  backgroundColor: 'var(--color-background)',
-                  color: 'var(--color-text-primary)',
-                  border: '1px solid var(--color-border)',
-                }}
-              />
-              <button
-                onClick={() => setFlatBonus(flatBonus + 1)}
-                className="w-9 h-9 rounded flex items-center justify-center font-bold text-lg transition-all"
-                style={{
-                  backgroundColor: 'var(--color-background)',
-                  color: 'var(--color-text-primary)',
-                }}
-                aria-label="Increase flat bonus"
-              >
-                +
+              <button type="button" className="ds-button ds-quiet" disabled={!active || each <= 1 || slots!.auto < copies}
+                aria-label="One fewer die" onClick={() => active && updateDie(setCount(active, slots!.total - copies))}><Minus size={18} /></button>
+              <span className="font-extrabold">{each}</span>
+              <button type="button" className="ds-button ds-quiet" aria-label="One more die" disabled={!active}
+                onClick={() => active && updateDie(setCount(active, slots!.total + copies))}><Plus size={18} /></button>
+            </div>
+            <RollKeys pad={pad} page={page} die={active} onPage={setPage}
+              onDie={(shape, percentile) => change(pressDie(pad, newDie(shape, 1, percentile), typed))}
+              onDigit={typeDigit} onOperator={op => change(pressOperator(pad, op))} onOpen={openBracket} onClose={closeBracket}
+              onRule={(id, value) => active && updateDie(setRule(active, id, value))}
+              onBackspace={backspace} onClear={() => change(padFor([]))} />
+            <div className="roll-commit">
+              <button type="button" className="ds-button ds-outline" onClick={() => setStep('name')} disabled={!!issue} aria-describedby={problem ? problemId : undefined}>
+                <Bookmark size={18} />{saveText}
               </button>
+              {onRoll && <button type="button" className="ds-button ds-primary" disabled={!!issue || disabled}
+                onClick={() => onRoll({ ...preview, name: original.name || '', id: original.id || nanoid() })}>
+                <Dices size={21} />Roll now
+              </button>}
             </div>
-          </div>
-
-          {/* Preview */}
-          {dice.length > 0 && (
-            <div
-              className="flex flex-col gap-2 p-4 rounded-lg"
-              style={{
-                backgroundColor: 'var(--color-accent)',
-                color: 'var(--color-on-accent)',
-              }}
-            >
-              <div className="text-sm font-semibold opacity-90">Preview</div>
-              <div className="text-2xl font-bold break-words">
-                {formula}
-              </div>
-              {/* Exploding leaves the top of the range open, so it is shown as
-                  `max+` rather than a bound the roll can never exceed. */}
-              <div className="text-sm opacity-90">
-                {`Range: ${preview.min} - ${preview.max}${preview.open ? '+' : ''}`}
-              </div>
-              <div className="text-xs opacity-90">
-                {totalDiceCount} of {ROOM_DICE_CAPACITY} dice
-              </div>
-            </div>
-          )}
-
-          {/* Action buttons — a fixed bar on mobile, in the sticky column at lg */}
-          <div
-            className="fixed bottom-0 left-0 right-0 p-4 flex gap-2 lg:static lg:p-0"
-            style={{ backgroundColor: 'var(--color-background)' }}
-          >
-            <button
-              onClick={onCancel}
-              className="flex-1 py-3 px-4 rounded-lg font-semibold transition-all"
-              style={{
-                backgroundColor: 'var(--color-surface)',
-                color: 'var(--color-text-primary)',
-                border: '2px solid var(--color-border)',
-              }}
-            >
-              Cancel
-            </button>
-            <button
-              onClick={handleSave}
-              disabled={!canSave}
-              aria-describedby={
-                [
-                  isOverCapacity ? capacityMessageId : null,
-                  isSuccessModeMixed ? successModeMessageId : null,
-                ].filter(Boolean).join(' ') || undefined
-              }
-              className="flex-1 py-3 px-4 rounded-lg font-semibold transition-all disabled:opacity-50"
-              style={{
-                backgroundColor: 'var(--color-accent)',
-                color: 'var(--color-on-accent)',
-              }}
-            >
-              {initialRoll ? 'Update' : 'Save'} Roll
-            </button>
-          </div>
-        </div>
+          </>
+        )}
       </div>
-
-      {pickerEntry && (
-        <RollDicePicker
-          entry={pickerEntry}
-          entryLabel={formatDiceEntry(pickerEntry)}
-          ownedDice={ownedDice}
-          pinnedElsewhere={pinnedElsewhere}
-          onChange={(updated) => handleUpdateDice(pickerEntryIndex, updated)}
-          onClose={() => setPickerEntryId(null)}
-        />
-      )}
-    </div>
+    </BottomSheet>
   )
-}
-
-function createEntriesFromTableDice(
-  tableDice: TableDieSummary[],
-  inventoryDiceById: Map<string, InventoryDie>,
-): DiceEntry[] {
-  const genericCounts = new Map<DiceShape, number>()
-  const specificEntries: DiceEntry[] = []
-
-  for (const die of tableDice) {
-    if (die.inventoryDieId && inventoryDiceById.has(die.inventoryDieId)) {
-      specificEntries.push(withRollSources({
-        id: nanoid(),
-        type: die.type,
-        quantity: 1,
-        perDieBonus: 0,
-      }, [createSpecificDieRollSource(die.inventoryDieId)]))
-      continue
-    }
-
-    genericCounts.set(die.type, (genericCounts.get(die.type) ?? 0) + 1)
-  }
-
-  const genericEntries = Array.from(genericCounts.entries()).map(([type, quantity]) =>
-    withRollSources({
-      id: nanoid(),
-      type,
-      quantity,
-      perDieBonus: 0,
-    }, [createAnonymousRollSource(quantity)])
-  )
-
-  return [...genericEntries, ...specificEntries]
 }

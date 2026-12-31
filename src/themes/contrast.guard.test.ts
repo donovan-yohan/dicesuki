@@ -12,8 +12,6 @@
  */
 
 import { describe, expect, it } from 'vitest'
-import { readFileSync } from 'node:fs'
-import { fileURLToPath } from 'node:url'
 import { THEME_REGISTRY } from './registry'
 import { defaultTheme } from './tokens'
 import {
@@ -155,50 +153,5 @@ describe('contrast manifest hygiene', () => {
     for (const backdrop of backdrops) {
       expect(backdrop.source.length, `${backdrop.id} has no source note`).toBeGreaterThan(10)
     }
-  })
-})
-
-/**
- * Drift guard: `src/index.css` paints the pre-hydration frame and claims to
- * mirror `defaultTheme`. Before this suite existed it had already drifted.
- * ThemeProvider must also publish every gated token as a CSS variable, or the
- * gate would be checking colours the browser never sees.
- */
-describe('CSS variable plumbing matches the tokens', () => {
-  const read = (relative: string) =>
-    readFileSync(fileURLToPath(new URL(relative, import.meta.url)), 'utf8')
-
-  const indexCss = read('../index.css')
-  const themeProvider = read('../contexts/ThemeProvider.tsx')
-
-  const CSS_VAR_BY_TOKEN: ReadonlyArray<[string, ColorTokenPath]> = [
-    ['--color-primary', 'primary'],
-    ['--color-secondary', 'secondary'],
-    ['--color-accent', 'accent'],
-    ['--color-on-accent', 'onAccent'],
-    ['--color-background', 'background'],
-    ['--color-surface', 'surface'],
-    ['--color-error', 'error'],
-    ['--color-text-primary', 'text.primary'],
-    ['--color-text-secondary', 'text.secondary'],
-    ['--color-text-muted', 'text.muted'],
-  ]
-
-  it.each(CSS_VAR_BY_TOKEN)(
-    'index.css %s equals the defaultTheme token',
-    (cssVar, tokenPath) => {
-      const match = indexCss.match(new RegExp(`${cssVar}:\\s*([^;]+);`))
-      expect(match, `${cssVar} is not declared in src/index.css`).not.toBeNull()
-      expect(match![1].trim().toLowerCase()).toBe(
-        resolveToken(defaultTheme, tokenPath).toLowerCase(),
-      )
-    },
-  )
-
-  it.each(CSS_VAR_BY_TOKEN)('ThemeProvider publishes %s', (cssVar) => {
-    expect(
-      themeProvider.includes(`'${cssVar}'`),
-      `ThemeProvider never calls setProperty('${cssVar}', ...), so themes cannot move it`,
-    ).toBe(true)
   })
 })

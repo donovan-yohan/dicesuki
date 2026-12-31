@@ -22,6 +22,7 @@ const CEILING_Y = 6
 export function MultiplayerArena() {
   const currentTheme = useEnvironmentTheme()
   const env = currentTheme.environment
+  const seamless = currentTheme.id === 'default'
   const config = useEngineConfig()
   const arenaHalfX = config?.arenaHalfX
   const arenaHalfZ = config?.arenaHalfZ
@@ -52,7 +53,7 @@ export function MultiplayerArena() {
     <>
       {/* Ground */}
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, GROUND_Y, 0]} receiveShadow>
-        <planeGeometry args={[arenaHalfX * 2 + 2, arenaHalfZ * 2 + 2]} />
+        <planeGeometry args={seamless ? [256, 256] : [arenaHalfX * 2 + 2, arenaHalfZ * 2 + 2]} />
         <meshStandardMaterial
           color={env.floor.color}
           roughness={env.floor.material.roughness}

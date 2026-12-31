@@ -395,6 +395,77 @@ describe('useMultiplayerStore', () => {
   })
 
   describe('room discovery (#79)', () => {
+    it('composes rapid host changes without showing settings before the server accepts them', () => {
+      const send = vi.fn()
+      const initial = { version: 1, playerCap: 4, visibility: 'public', themeId: 'neon' }
+      useMultiplayerStore.setState({
+        connectionStatus: 'connected', socket: { send } as unknown as WebSocket,
+        isHost: true, localPlayerId: 'host', roomSettings: initial,
+      })
+      const store = useMultiplayerStore.getState()
+      // Blurring the name field and tapping Unlisted can happen in the same gesture.
+      store.setRoomName(' Orbit ')
+      store.setVisibility('unlisted')
+      expect(useMultiplayerStore.getState().roomSettings).toEqual(initial)
+      const renamed = { ...initial, roomName: 'Orbit' }
+      const hidden = { ...renamed, visibility: 'unlisted' }
+      expect(JSON.parse(send.mock.calls[1][0]).settings).toEqual(hidden)
+      store.handleServerMessage({ type: 'settings_updated', settings: renamed })
+      store.setRoomTheme(null)
+      expect(JSON.parse(send.mock.calls[2][0]).settings).toEqual({
+        version: 1, playerCap: 4, roomName: 'Orbit', visibility: 'unlisted',
+      })
+      expect(useMultiplayerStore.getState().roomSettings).toEqual(renamed)
+      store.handleServerMessage({ type: 'settings_updated', settings: hidden })
+      const confirmed = { version: 1, playerCap: 6, visibility: 'unlisted', roomName: 'Orbit' }
+      store.handleServerMessage({ type: 'settings_updated', settings: confirmed })
+      store.setMotionControl('off')
+      expect(JSON.parse(send.mock.calls[3][0]).settings).toEqual({ ...confirmed, motionControl: 'off' })
+    })
+
+    it('does not retry a failed or rejected public listing as part of a later theme change', () => {
+      const send = vi.fn().mockImplementationOnce(() => { throw new Error('Send failed') })
+      useMultiplayerStore.setState({
+        connectionStatus: 'connected', socket: { send } as unknown as WebSocket,
+        isHost: true, localPlayerId: 'host',
+      })
+      const store = useMultiplayerStore.getState()
+      store.setVisibility('public')
+      expect(useMultiplayerStore.getState().roomActionError?.code).toBe('SEND_FAILED')
+      store.setRoomTheme('neon')
+      expect(JSON.parse(send.mock.calls[1][0]).settings).toEqual({ version: 1, themeId: 'neon' })
+      store.handleServerMessage({ type: 'settings_updated', settings: { version: 1, themeId: 'neon' } })
+      store.setVisibility('public')
+      const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+      try {
+        store.handleServerMessage({ type: 'error', code: 'NOT_HOST', message: 'Only the host can change room settings' })
+      } finally {
+        log.mockRestore()
+      }
+      store.setRoomTheme('woodland')
+      expect(JSON.parse(send.mock.calls[3][0]).settings).toEqual({ version: 1, themeId: 'woodland' })
+    })
+
+    it('does not carry an unconfirmed discovery choice across role changes or a replacement room state', () => {
+      const send = vi.fn()
+      useMultiplayerStore.setState({
+        connectionStatus: 'connected', socket: { send } as unknown as WebSocket,
+        isHost: true, hostId: 'host', localPlayerId: 'host',
+      })
+      const store = useMultiplayerStore.getState()
+      store.setVisibility('public')
+      store.handleServerMessage({ type: 'host_changed', hostId: 'peer' })
+      store.handleServerMessage({ type: 'host_changed', hostId: 'host' })
+      store.setRoomTheme('neon')
+      expect(JSON.parse(send.mock.calls[1][0]).settings).toEqual({ version: 1, themeId: 'neon' })
+      store.handleServerMessage({
+        type: 'room_state', roomId: 'abc123', hostId: 'host', dice: [], settings: { version: 1, playerCap: 5 },
+        players: [{ id: 'host', displayName: 'Rowan', color: '#123456' }],
+      })
+      store.setMotionControl('off')
+      expect(JSON.parse(send.mock.calls[2][0]).settings).toEqual({ version: 1, playerCap: 5, motionControl: 'off' })
+    })
+
     it('host setVisibility sends update_settings preserving other fields', () => {
       const send = vi.fn()
       useMultiplayerStore.setState({
@@ -664,6 +735,7 @@ describe('useMultiplayerStore', () => {
         settings: { version: 1 },
       })
 
+      useMultiplayerStore.getState().setSelectedPlayerId('p1')
       useMultiplayerStore.getState().handleServerMessage({
         type: 'player_left',
         playerId: 'p1',
@@ -671,6 +743,24 @@ describe('useMultiplayerStore', () => {
 
       expect(useMultiplayerStore.getState().players.size).toBe(1)
       expect(useMultiplayerStore.getState().players.has('p1')).toBe(false)
+      expect(useMultiplayerStore.getState().selectedPlayerId).toBeNull()
+    })
+
+    it('keeps a held seat selected and releases its filter when a fresh roster omits it', () => {
+      const local = { id: 'me', displayName: 'June', color: '#654321' }
+      const friend = { id: 'p2', displayName: 'Frodo', color: '#3B82F6' }
+      const room = useMultiplayerStore.getState()
+      const roster = (players: typeof local[]) => room.handleServerMessage({
+        type: 'room_state', roomId: 'abc123', localPlayerId: local.id,
+        hostId: local.id, players, dice: [], settings: { version: 1 },
+      })
+      roster([local, friend])
+      room.setSelectedPlayerId(friend.id)
+      room.handleServerMessage({ type: 'player_presence_changed', playerId: friend.id, connected: false })
+      roster([friend, local])
+      expect(useMultiplayerStore.getState().selectedPlayerId).toBe(friend.id)
+      roster([local])
+      expect(useMultiplayerStore.getState().selectedPlayerId).toBeNull()
     })
 
     it('updates held-seat presence without removing the roster entry', () => {
@@ -1224,6 +1314,23 @@ describe('useMultiplayerStore', () => {
         players: new Map([['p1', { id: 'p1', displayName: 'Solo', color: '#fff' }]]),
       })
       spawned()
+    })
+
+    it('starts an unnamed calculator recipe without turning it into a HUD reroll', () => {
+      const execution = new AbortController()
+      const restart = vi.fn(() => true)
+      useDiceStore.setState({ savedRollExecution: execution, restartSavedRollExecution: restart })
+      try {
+        const room = useMultiplayerStore.getState()
+        room.roll('')
+        expect(restart).not.toHaveBeenCalled()
+        expect(execution.signal.aborted).toBe(false)
+        expect(room.socket?.send).toHaveBeenCalledWith(JSON.stringify({ type: 'roll' }))
+        room.roll()
+        expect(restart).toHaveBeenCalledOnce()
+      } finally {
+        useDiceStore.getState().reset()
+      }
     })
 
     it('counts named and normal rolls, ignores remote acks, and drops intermediate completions', () => {
@@ -1987,7 +2094,7 @@ describe('useMultiplayerStore', () => {
   })
 
   describe('setArena / arena_changed', () => {
-    it('host setArena sends a set_arena message with the aspect', () => {
+    it('host setArena sends a set_arena message with the shape and floor', () => {
       const send = vi.fn()
       useMultiplayerStore.setState({
         connectionStatus: 'connected',
@@ -1995,10 +2102,10 @@ describe('useMultiplayerStore', () => {
         isHost: true,
       })
 
-      useMultiplayerStore.getState().setArena(16 / 9)
+      useMultiplayerStore.getState().setArena({ aspect: 16 / 9, area: 225 })
 
       expect(send).toHaveBeenCalledTimes(1)
-      expect(JSON.parse(send.mock.calls[0][0])).toEqual({ type: 'set_arena', aspect: 16 / 9 })
+      expect(JSON.parse(send.mock.calls[0][0])).toEqual({ type: 'set_arena', aspect: 16 / 9, area: 225 })
     })
 
     it('non-host setArena is a no-op', () => {
@@ -2008,7 +2115,7 @@ describe('useMultiplayerStore', () => {
         socket: { send } as unknown as WebSocket,
         isHost: false,
       })
-      useMultiplayerStore.getState().setArena(1)
+      useMultiplayerStore.getState().setArena({ aspect: 1, area: 144 })
       expect(send).not.toHaveBeenCalled()
     })
 

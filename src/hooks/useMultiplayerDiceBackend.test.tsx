@@ -111,6 +111,15 @@ describe('useMultiplayerDiceBackend', () => {
     expect(send).toHaveBeenCalledOnce()
   })
 
+  it('lets go of a success-counting roll, which has no shared total with a plain die', () => {
+    const plan = { name: 'Dodge', flatBonus: 0, entries: [{ entryId: 'a', type: 'd6' as const, perDieBonus: 0, countSuccesses: { targetNumber: 5 }, groups: [{ memberIds: ['one'] }] }] }
+    useMultiplayerStore.setState({ connectionStatus: 'connected', socket: { send: vi.fn() } as unknown as WebSocket, localPlayerId: 'p1' })
+    useDiceStore.setState({ activeSavedRoll: { name: 'Dodge', flatBonus: 0, perDieBonuses: new Map(), plan } })
+    const { result } = renderHook(() => useMultiplayerDiceBackend())
+    act(() => result.current.addStandardDie('d6'))
+    expect(useDiceStore.getState().activeSavedRoll).toBeNull()
+  })
+
   it('retains an acknowledged die and its presentation object across a theme switch and later spawn', () => {
     const send = vi.fn()
     useMultiplayerStore.setState({ connectionStatus: 'connected', socket: { send } as unknown as WebSocket, localPlayerId: 'p1' })
@@ -129,6 +138,24 @@ describe('useMultiplayerDiceBackend', () => {
     expect(oldDie.presentation).toBe(oldPresentation)
     expect(oldPresentation).toEqual(createBasicDicePresentation('d6'))
     expect(JSON.parse(send.mock.calls[1][0]).dice[0].presentation.customAssetId).toBe('monster-dungeon-set/d6')
+  })
+
+  it('replays an explicit standard look without borrowing a matching die or changing the table theme', () => {
+    addOwnedD20()
+    const send = vi.fn()
+    useMultiplayerStore.setState({ connectionStatus: 'connected', socket: { send } as unknown as WebSocket, localPlayerId: 'p1' })
+    const { result } = renderHook(() => useMultiplayerDiceBackend())
+    act(() => {
+      result.current.addGenericDie('d20', undefined, 'sunlit-glade-cel')
+      result.current.addGenericDie('d20', undefined, 'not-a-set')
+      result.current.addDie('d20', 'owned-d20')
+    })
+    const themed = JSON.parse(send.mock.calls[0][0]).dice[0].presentation
+    expect(themed.customAssetId).toBe('woodland-sculpted-set/d20')
+    expect(themed.inventoryDieId).toBeUndefined()
+    expect(JSON.parse(send.mock.calls[1][0]).dice[0].presentation).toEqual(createBasicDicePresentation('d20'))
+    expect(JSON.parse(send.mock.calls[2][0]).dice[0].presentation.inventoryDieId).toBe('owned-d20')
+    expect(useSettingsStore.getState().themeId).toBe('default')
   })
 
   it('preserves room refusal for a standard when disconnected', () => {

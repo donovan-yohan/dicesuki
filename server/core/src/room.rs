@@ -1068,7 +1068,8 @@ impl Room {
 
     /// Host-only: resize the shared arena to `aspect` (Shared-ADR-009).
     ///
-    /// The arena footprint becomes [`ArenaBounds::from_aspect`] (area-preserving,
+    /// The arena footprint becomes [`ArenaBounds::from_aspect_and_area`], or without an
+    /// `area` [`ArenaBounds::from_aspect`] (standard area,
     /// clamped). The walls are rebuilt in place so every existing die survives; any
     /// die now outside the new (possibly smaller) arena is moved back inside
     /// **keeping its orientation**, so a resize never re-rolls a settled face. Dice
@@ -1081,12 +1082,15 @@ impl Room {
     ///
     /// Returns `Err(RoomError::NotHost)` if `player_id` is not the host; the arena is
     /// left unchanged in that case.
-    pub fn set_arena(&mut self, player_id: &str, aspect: f32) -> Result<crate::config::EngineConfig, RoomError> {
+    pub fn set_arena(&mut self, player_id: &str, aspect: f32, area: Option<f32>) -> Result<crate::config::EngineConfig, RoomError> {
         if !self.is_host(player_id) {
             return Err(RoomError::NotHost);
         }
 
-        let bounds = ArenaBounds::from_aspect(aspect);
+        let bounds = match area {
+            Some(area) => ArenaBounds::from_aspect_and_area(aspect, area),
+            None => ArenaBounds::from_aspect(aspect),
+        };
         self.physics.rebuild_arena(bounds);
         self.bounds = bounds;
 
@@ -3064,7 +3068,7 @@ mod tests {
         room.add_player(make_player("p2", "Guest")).unwrap();
         room.host_id = Some("p1".to_string());
         let before = room.bounds;
-        assert_eq!(room.set_arena("p2", 1.0).unwrap_err(), RoomError::NotHost);
+        assert_eq!(room.set_arena("p2", 1.0, None).unwrap_err(), RoomError::NotHost);
         assert_eq!(room.bounds, before, "a non-host resize leaves the arena unchanged");
     }
 
@@ -3074,7 +3078,7 @@ mod tests {
         room.add_player(make_player("p1", "Host")).unwrap();
         room.host_id = Some("p1".to_string());
 
-        let config = room.set_arena("p1", 16.0 / 9.0).unwrap();
+        let config = room.set_arena("p1", 16.0 / 9.0, None).unwrap();
         let expected = ArenaBounds::from_aspect(16.0 / 9.0);
         assert!((room.bounds.half_x - expected.half_x).abs() < 1e-4);
         assert!((room.bounds.half_z - expected.half_z).abs() < 1e-4);
@@ -3085,6 +3089,24 @@ mod tests {
         let portrait = ArenaBounds::from_aspect(9.0 / 16.0);
         assert!((room.bounds.half_x - portrait.half_z).abs() < 1e-3);
         assert!((room.bounds.half_z - portrait.half_x).abs() < 1e-3);
+    }
+
+    #[test]
+    fn test_set_arena_area_resizes_without_changing_shape() {
+        let mut room = Room::new("t".to_string(), ArenaBounds::default());
+        room.add_player(make_player("p1", "Host")).unwrap();
+        room.host_id = Some("p1".to_string());
+
+        let config = room.set_arena("p1", 9.0 / 16.0, Some(369.0)).unwrap();
+        assert!((4.0 * config.arena_half_x * config.arena_half_z - 369.0).abs() < 0.01);
+        assert!((config.arena_half_x / config.arena_half_z - 9.0 / 16.0).abs() < 1e-4);
+        assert_eq!(room.bounds.half_x, config.arena_half_x);
+
+        // Every die of a full table still starts under the lid on the smallest floor.
+        room.set_arena("p1", 9.0 / 16.0, Some(0.0)).unwrap();
+        for n in 0..MAX_DICE {
+            assert!(generate_spawn_position(n, &room.bounds)[1] < crate::physics::CEILING_Y - 1.0);
+        }
     }
 
     #[test]
@@ -3099,7 +3121,7 @@ mod tests {
         let face_before = room.dice.get("d1").unwrap().face_value;
 
         // Square arena still contains the center: the die must not move.
-        room.set_arena("p1", 1.0).unwrap();
+        room.set_arena("p1", 1.0, None).unwrap();
         let die = room.dice.get("d1").unwrap();
         assert_eq!(die.position, pos_before, "a centered die is untouched by a resize");
         assert_eq!(die.face_value, face_before, "face unchanged");
@@ -3122,7 +3144,7 @@ mod tests {
         let rot_before = room.dice.get("d1").unwrap().rotation;
 
         // Shrink to portrait: far_x is now well outside the new arena.
-        room.set_arena("p1", 9.0 / 16.0).unwrap();
+        room.set_arena("p1", 9.0 / 16.0, None).unwrap();
         {
             let die = room.dice.get("d1").unwrap();
             assert!(
@@ -3167,7 +3189,7 @@ mod tests {
         room.dice.get_mut("d1").unwrap().position = resting;
 
         // Re-apply the SAME square shape: a valid near-wall die must not move.
-        room.set_arena("p1", 1.0).unwrap();
+        room.set_arena("p1", 1.0, None).unwrap();
         let die = room.dice.get("d1").unwrap();
         assert_eq!(die.position, resting, "a valid near-wall die is not yanked by a resize");
         assert!(!die.is_rolling, "an untouched die is not woken");

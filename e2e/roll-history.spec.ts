@@ -39,6 +39,7 @@ async function expectStableHistoryRows(page: Page, count: number) {
   await expect(rows).toHaveCount(count, { timeout: 30_000 })
   await page.waitForTimeout(1_500)
   await expect(rows).toHaveCount(count)
+  await expect(rows.getByText('You', { exact: true })).toHaveCount(count)
 }
 
 /**
@@ -100,7 +101,7 @@ test('a plain roll lands exactly one attributed history row', async ({ page }) =
   await expectStableHistoryRows(page, 1)
   // And the surviving row is the attributed one. This is the timing-independent
   // half of the check: the duplicate was written by the cycle drain, which had
-  // no player, so it rendered the "Roll #N" fallback header. Any such header
+  // no player, so it rendered the "Roll #N" fallback label. Any such label
   // means the second writer is back.
   await expect(page.getByText(/^Roll #\d+$/)).toHaveCount(0)
 
@@ -139,11 +140,11 @@ test('a wave roll whose reroll never triggers lands exactly one row', async ({ p
   })
 
   const room = await openSoloRoom(page)
-  await page.getByRole('button', { name: 'My Dice Rolls' }).click()
+  await page.getByRole('button', { name: 'Saved rolls' }).click()
   await page.getByRole('button', { name: 'Roll Wave roll' }).click()
 
   await expect(room).toHaveAttribute('data-roll-started-sequence', '1', { timeout: 60_000 })
-  await expect(page.getByTestId('roll-grand-total')).not.toHaveText('?', { timeout: 60_000 })
+  await expect(page.getByTestId('roll-grand-total')).toHaveText(/^\d+$/, { timeout: 60_000 })
 
   await page.getByRole('button', { name: 'Roll History' }).click()
   await expectStableHistoryRows(page, 1)
@@ -162,11 +163,11 @@ test('an exploding wave roll lands exactly one row', async ({ page }) => {
   })
 
   const room = await openSoloRoom(page)
-  await page.getByRole('button', { name: 'My Dice Rolls' }).click()
+  await page.getByRole('button', { name: 'Saved rolls' }).click()
   await page.getByRole('button', { name: 'Roll Wave roll' }).click()
 
   await expect(room).toHaveAttribute('data-roll-started-sequence', '1', { timeout: 60_000 })
-  await expect(page.getByTestId('roll-grand-total')).not.toHaveText('?', { timeout: 60_000 })
+  await expect(page.getByTestId('roll-grand-total')).toHaveText(/^\d+$/, { timeout: 60_000 })
 
   await page.getByRole('button', { name: 'Roll History' }).click()
   await expectStableHistoryRows(page, 1)

@@ -1,11 +1,8 @@
 import { expect, test, type Page } from '@playwright/test'
+import { watchStoreUrls } from './loadedStore'
 
 /**
  * Advanced roll mechanics, measured in a real browser against the live wasm room.
- *
- * NOTE: every advanced numeric field commits on blur/Enter, not per keystroke
- * (typing "10" must not pass through "1" and be clamped), so `fill()` is always
- * followed by `blur()` here.
  *
  * The mechanics themselves are unit-tested deterministically in
  * `src/lib/savedRollPlan.test.ts` (scoring) and
@@ -42,17 +39,23 @@ async function openBuilder(page: Page) {
     'true',
     { timeout: 60_000 },
   )
-  await page.getByRole('button', { name: 'My Dice Rolls' }).click()
+  await page.getByRole('button', { name: 'Saved rolls' }).click()
   await page.getByRole('button', { name: 'New roll', exact: true }).click()
-  await expect(page.getByLabel('Roll name')).toBeVisible()
+  await expect(page.getByRole('group', { name: 'Roll formula' })).toBeVisible()
 }
 
-/** Add one die of `type` and open its Advanced Options panel. */
-async function addEntryWithAdvancedOpen(page: Page, type: 'D4' | 'D6' | 'D20') {
-  await page.getByRole('button', { name: `Add 1 ${type} die` }).click()
-  await page.getByRole('button', { name: /Advanced Options/ }).click()
-  await expect(page.getByRole('button', { name: `Apply Advantage to ${type}` })).toBeVisible()
+async function saveAdvanced(page: Page, name: string) {
+  const save = page.getByRole('button', { name: 'Save roll', exact: true })
+  await save.click()
+  await page.getByLabel('Roll name').fill(name)
+  await save.click()
 }
+
+async function press(page: Page, ...names: string[]) {
+  for (const name of names) await page.getByRole('button', { name, exact: true }).click()
+}
+
+const term = (page: Page, formula: string) => page.getByRole('button', { name: `Select ${formula}`, exact: true })
 
 async function expectNoSidewaysScroll(page: Page) {
   const overflow = await page.evaluate(() => ({
@@ -66,101 +69,48 @@ for (const viewport of VIEWPORTS) {
   test.describe(`advanced options at ${viewport.label}`, () => {
     test.use({ viewport: { width: viewport.width, height: viewport.height } })
 
-    test('exposes every mechanic and keeps the formula honest', async ({ page }) => {
+    test('puts every rule on the keypad and keeps the formula honest', async ({ page }) => {
       test.setTimeout(180_000)
       await openBuilder(page)
-      await page.getByLabel('Roll name').fill('Advanced mechanics')
-      await addEntryWithAdvancedOpen(page, 'D6')
+      await press(page, 'Numbers', '4', 'Dice', 'Add 1 D6 die', 'Rules')
 
-      // ── The "coming soon" placeholder is gone ───────────────────────────
-      await expect(page.getByText(/Advanced mechanics coming soon/i)).toHaveCount(0)
+      // One tap turns a rule on, the steppers adjust it, another tap turns it off.
+      await press(page, 'Keep best')
+      await expect(term(page, '4d6 kh3')).toBeVisible()
+      await press(page, 'Lower Keep best')
+      await expect(term(page, '4d6 kh2')).toBeVisible()
+      await press(page, 'Keep worst', 'Lower Keep worst')
+      await expect(term(page, '4d6 kl2')).toBeVisible()
 
-      // ── Keep / drop ─────────────────────────────────────────────────────
-      const rolled = page.getByRole('textbox', { name: 'D6 quantity', exact: true })
-      await rolled.fill('4')
-      await rolled.blur()
-      await page.getByLabel('Keep only some D6 dice').check()
-      await page.getByLabel('D6 dice to keep').fill('2')
-      await page.getByLabel('D6 dice to keep').blur()
-      await expect(page.getByText('Roll 4, keep best 2')).toBeVisible()
-      await expect(page.getByText('4d6 kh2').first()).toBeVisible()
-      await expect(page.getByText('⬆️ ADV').first()).toBeVisible()
+      await press(page, 'Explode on')
+      await expect(term(page, '4d6! kl2')).toBeVisible()
+      await press(page, 'Lower Explode on')
+      await expect(term(page, '4d6!5 kl2')).toBeVisible()
+      await press(page, 'Raise Explode on')
 
-      await page.getByLabel('D6 keep mode').selectOption('lowest')
-      await expect(page.getByText('4d6 kl2').first()).toBeVisible()
-      await expect(page.getByText('⬇️ DIS').first()).toBeVisible()
+      await press(page, 'Reroll ≤', 'Raise Reroll ≤')
+      await expect(term(page, '4d6! kl2 r≤2')).toBeVisible()
 
-      // ── Exploding, with its caps stated in the UI ───────────────────────
-      await page.getByLabel('Exploding D6 dice').check()
-      await expect(page.getByText('4d6! kl2').first()).toBeVisible()
-      await expect(page.getByText(/up to 3 extra waves/i)).toBeVisible()
-      await expect(page.getByText(/only while the table has room/i)).toBeVisible()
-      // An open-ended top end is marked, not promised as a ceiling
-      await expect(page.getByText(/^Range: .*\+$/)).toBeVisible()
+      await press(page, 'Count successes ≥')
+      await expect(term(page, '4d6! kl2 r≤2 ≥5')).toBeVisible()
+      await press(page, 'Count successes ≥ 5')
 
-      await page.getByLabel('D6 explodes on').fill('5')
-      await page.getByLabel('D6 explodes on').blur()
-      await expect(page.getByText('4d6!5 kl2').first()).toBeVisible()
-      await page.getByLabel('D6 explodes on').fill('6')
-      await page.getByLabel('D6 explodes on').blur()
+      // Limits on a face are not part of the notation.
+      await press(page, 'At least')
+      await expect(term(page, '4d6! kl2 r≤2')).toBeVisible()
+      await expect(page.getByText('Range: 4 - 12+', { exact: true })).toBeVisible()
 
-      // ── Reroll ──────────────────────────────────────────────────────────
-      await page.getByLabel('Reroll low D6 dice').check()
-      await page.getByLabel('D6 reroll at or below').fill('2')
-      await page.getByLabel('D6 reroll at or below').blur()
-      await expect(page.getByText('4d6! kl2 r≤2').first()).toBeVisible()
-      await expect(page.getByText('⚔️ GWF').first()).toBeVisible()
-
-      // ── Success counting ────────────────────────────────────────────────
-      await page.getByLabel('Count D6 successes').check()
-      await page.getByLabel('D6 success on or above').fill('5')
-      await page.getByLabel('D6 success on or above').blur()
-      await expect(page.getByText('4d6! kl2 r≤2 ≥5').first()).toBeVisible()
-      await expect(page.getByText('✓5+').first()).toBeVisible()
-      await page.getByLabel('Count D6 successes').uncheck()
-
-      // ── Min / max clamps ────────────────────────────────────────────────
-      await page.getByLabel('D6 minimum value').fill('2')
-      await page.getByLabel('D6 minimum value').blur()
-      await expect(page.getByText('🎯 Limits').first()).toBeVisible()
-      // Clamps are a badge, not notation
-      await expect(page.getByText('4d6! kl2 r≤2').first()).toBeVisible()
-
-      // ── Layout holds at this width ──────────────────────────────────────
       await expectNoSidewaysScroll(page)
-      const panelWidth = await page
-        .getByLabel('Keep only some D6 dice')
-        .evaluate((el) => el.closest('div')!.getBoundingClientRect().width)
-      expect(panelWidth).toBeGreaterThan(0)
-      expect(panelWidth).toBeLessThanOrEqual(viewport.width)
-
-      await expect(page.getByRole('button', { name: /Save Roll/i })).toBeEnabled()
+      await expect(page.getByRole('button', { name: 'Save roll' })).toBeEnabled()
     })
 
-    test('applies the quick presets', async ({ page }) => {
+    test('gives a single die advantage or disadvantage in one tap', async ({ page }) => {
       test.setTimeout(180_000)
       await openBuilder(page)
-      await page.getByLabel('Roll name').fill('Presets')
-      await addEntryWithAdvancedOpen(page, 'D20')
-
-      // Advantage — roll 2, keep best 1
-      await page.getByRole('button', { name: 'Apply Advantage to D20' }).click()
-      await expect(page.getByText('2d20 kh1').first()).toBeVisible()
-      await expect(page.getByText('Roll 2, keep best 1')).toBeVisible()
-
-      // Disadvantage — same shape, other end
-      await page.getByRole('button', { name: 'Apply Disadvantage to D20' }).click()
-      await expect(page.getByText('2d20 kl1').first()).toBeVisible()
-
-      // Elven Accuracy — roll 3, keep best 1
-      await page.getByRole('button', { name: 'Apply Elven Accuracy to D20' }).click()
-      await expect(page.getByText('3d20 kh1').first()).toBeVisible()
-
-      // Halfling Luck rerolls 1s without touching the rolled count
-      await page.getByRole('button', { name: 'Apply Halfling Luck to D20' }).click()
-      await expect(page.getByText('3d20 kh1 r=1').first()).toBeVisible()
-      await expect(page.getByText('🍀 LUCK').first()).toBeVisible()
-
+      await press(page, 'Add 1 D20 die', 'Rules', 'Keep best')
+      await expect(term(page, '2d20 kh1')).toBeVisible()
+      await press(page, 'Keep worst')
+      await expect(term(page, '2d20 kl1')).toBeVisible()
       await expectNoSidewaysScroll(page)
     })
   })
@@ -172,32 +122,20 @@ test.describe('percentile entries at 390x844', () => {
   test('offers keep/drop for a d100 but not exploding or reroll', async ({ page }) => {
     test.setTimeout(180_000)
     await openBuilder(page)
-    await page.getByLabel('Roll name').fill('Percentile advantage')
-    await page.getByRole('button', { name: 'Add 1 D100 roll' }).click()
-    await page.getByRole('button', { name: /Advanced Options/ }).click()
+    await press(page, 'Add 1 D100 roll', 'Rules')
+    await expect(page.getByRole('button', { name: 'Explode on', exact: true })).toBeDisabled()
+    await expect(page.getByRole('button', { name: 'Reroll ≤', exact: true })).toBeDisabled()
 
-    // ── The mechanics a tens+ones pair genuinely cannot run are gone ─────
-    await expect(page.getByTestId('percentile-advanced-notice')).toBeVisible()
-    await expect(page.getByLabel('Exploding D100 dice')).toHaveCount(0)
-    await expect(page.getByLabel('Reroll low D100 dice')).toHaveCount(0)
-    await expect(page.getByRole('button', { name: /Apply Great Weapon Fighting/ })).toHaveCount(0)
-    await expect(page.getByRole('button', { name: /Apply Halfling Luck/ })).toHaveCount(0)
+    // Keep/drop works on whole pairs, and limits on the combined 1-100 result.
+    await press(page, 'Keep best', 'At most')
+    await expect(term(page, '2d100 kh1')).toBeVisible()
+    await expect(page.getByText('Range: 1 - 99', { exact: true })).toBeVisible()
 
-    // ── Keep/drop works on whole pairs, so it stays ─────────────────────
-    await page.getByRole('button', { name: 'Apply Advantage to D100' }).click()
-    await expect(page.getByText('2d100 kh1').first()).toBeVisible()
-    await expect(page.getByText('Roll 2, keep best 1')).toBeVisible()
-    await expect(page.getByText('⬆️ ADV').first()).toBeVisible()
-
-    // A pair is TWO physical dice, so 2 d100s occupy 4 of the 30 slots
-    await expect(page.getByText('4 of 30 dice')).toBeVisible()
-
-    // ── Clamps use the entry's 1-100 range, not the d10 half's ──────────
-    await page.getByLabel('D100 maximum value').fill('95')
-    await page.getByLabel('D100 maximum value').blur()
-    await expect(page.getByLabel('D100 maximum value')).toHaveValue('95')
-    await expect(page.getByText(/Range: 1 - 95/)).toBeVisible()
-
+    // A pair consumes two slots. Check the actual limit instead of a counter.
+    await press(page, 'Select 2d100 kh1', 'Numbers', '1', '6')
+    await expect(page.getByTestId('roll-capacity-error')).toContainText('This roll uses 32')
+    await press(page, 'Backspace', '5')
+    await expect(page.getByTestId('roll-capacity-error')).toHaveCount(0)
     await expectNoSidewaysScroll(page)
   })
 })
@@ -205,12 +143,11 @@ test.describe('percentile entries at 390x844', () => {
 for (const saved of [false, true]) {
   test(`HUD spam Roll stays reentrant during ${saved ? 'saved-roll waves' : 'ordinary rolling'}`, async ({ page }) => {
     test.setTimeout(120_000)
+    const storeUrl = watchStoreUrls(page)
     if (saved) {
       await openBuilder(page)
-      await page.getByLabel('Roll name').fill('Reentrant saved roll')
-      await addEntryWithAdvancedOpen(page, 'D6')
-      await page.getByLabel('Reroll low D6 dice').check()
-      await page.getByRole('button', { name: /Save Roll/i }).click()
+      await press(page, 'Add 1 D6 die', 'Rules', 'Reroll ≤')
+      await saveAdvanced(page, 'Reentrant saved roll')
       await expect(page.getByRole('button', { name: 'Roll Reentrant saved roll' })).toBeVisible()
     } else {
       await page.goto('/')
@@ -219,9 +156,7 @@ for (const saved of [false, true]) {
 
     // Observe the real stores read-only; every launch goes through the native
     // pointer target, so disabled controls or a tap-stealing overlay cannot pass.
-    await page.evaluate(async () => {
-      const mpPath = '/src/store/useMultiplayerStore.ts'
-      const dicePath = '/src/store/useDiceStore.ts'
+    await page.evaluate(async ([mpPath, dicePath]) => {
       const { useMultiplayerStore: mp } = await import(mpPath)
       const { useDiceStore: dice } = await import(dicePath)
       const clicks: Array<{ trusted: boolean; rolling: number; pending: boolean; sequence: number }> = []
@@ -240,7 +175,7 @@ for (const saved of [false, true]) {
         const state = probe.read()
         clicks.push({ trusted: event.isTrusted, rolling: state.rolling, pending: state.pending, sequence: state.sequence })
       }, true)
-    })
+    }, [storeUrl('useMultiplayerStore'), storeUrl('useDiceStore')])
     const readState = () => page.evaluate(() => Reflect.get(window, '__reentrantRollProbe').read())
     const initialSequence = (await readState()).sequence
     await page.getByRole('button', {
@@ -292,13 +227,11 @@ test.describe('physical execution at 390x844', () => {
   test('rolls advantage as two real dice and scores only the kept one', async ({ page }) => {
     test.setTimeout(240_000)
     await openBuilder(page)
-    await page.getByLabel('Roll name').fill('Advantage attack')
-    await addEntryWithAdvancedOpen(page, 'D20')
 
     // Arrange — 2d20 keep highest 1
-    await page.getByRole('button', { name: 'Apply Advantage to D20' }).click()
-    await expect(page.getByText('2d20 kh1').first()).toBeVisible()
-    await page.getByRole('button', { name: /Save Roll/i }).click()
+    await press(page, 'Add 1 D20 die', 'Rules', 'Keep best')
+    await expect(term(page, '2d20 kh1')).toBeVisible()
+    await saveAdvanced(page, 'Advantage attack')
 
     // Act — execute it in the live wasm room
     await page.getByRole('button', { name: 'Roll Advantage attack' }).click()
@@ -317,8 +250,8 @@ test.describe('physical execution at 390x844', () => {
     await expect(page.getByTestId('roll-dropped-hint')).toHaveText('1 dropped')
 
     // The kept die is the higher roll, and it alone is the total
-    const keptValue = Number(await kept.locator('span').last().innerText())
-    const droppedValue = Number(await dropped.locator('span').last().innerText())
+    const keptValue = Number(await kept.locator('strong').innerText())
+    const droppedValue = Number(await dropped.locator('strong').innerText())
     const total = Number(await page.getByTestId('roll-grand-total').innerText())
 
     expect(Number.isFinite(keptValue)).toBe(true)
@@ -327,22 +260,17 @@ test.describe('physical execution at 390x844', () => {
     expect(total).toBe(keptValue)
 
     // A dropped die is visibly struck out, not silently missing
-    await expect(dropped.locator('.line-through')).toHaveCount(1)
+    await expect(dropped).toHaveCSS('text-decoration-line', 'line-through')
   })
 
   test('completes an exploding roll without stranding the table', async ({ page }) => {
     test.setTimeout(240_000)
     await openBuilder(page)
-    await page.getByLabel('Roll name').fill('Exploding burst')
-    await addEntryWithAdvancedOpen(page, 'D4')
 
     // Arrange — 3d4!, which triggers often enough to exercise the wave path
-    const rolled = page.getByRole('textbox', { name: 'D4 quantity', exact: true })
-    await rolled.fill('3')
-    await rolled.blur()
-    await page.getByLabel('Exploding D4 dice').check()
-    await expect(page.getByText('3d4!').first()).toBeVisible()
-    await page.getByRole('button', { name: /Save Roll/i }).click()
+    await press(page, 'Numbers', '3', 'Dice', 'Add 1 D4 die', 'Rules', 'Explode on')
+    await expect(term(page, '3d4!')).toBeVisible()
+    await saveAdvanced(page, 'Exploding burst')
 
     // Act
     await page.getByRole('button', { name: 'Roll Exploding burst' }).click()
@@ -357,17 +285,20 @@ test.describe('physical execution at 390x844', () => {
     await expect(async () => {
       const snapshot = await page.evaluate(() => {
         const totalText = document.querySelector('[data-testid="roll-grand-total"]')?.textContent
-        const chips = Array.from(document.querySelectorAll('[data-testid="result-die-chip"]'))
+        // A long chain folds into one "9 D4" chip that carries the sum.
+        const chips = Array.from(document.querySelectorAll('[data-testid="result-die-chip"], [data-testid="result-type-chip"]'))
         return {
           totalText,
+          dice: Number(document.querySelector('[data-testid="solo-room"]')?.getAttribute('data-room-dice-count')),
           dropped: chips.filter((c) => c.getAttribute('data-dropped') === 'true').length,
-          faces: chips.map((c) => Number(c.querySelectorAll('span')[1]?.textContent ?? 'NaN')),
+          faces: chips.map((c) => Number(c.querySelector('strong')?.textContent ?? 'NaN')),
         }
       })
 
       expect(snapshot.totalText).toBeDefined()
       expect(snapshot.totalText).not.toBe('?')
-      expect(snapshot.faces.length).toBeGreaterThanOrEqual(3)
+      expect(snapshot.dice).toBeGreaterThanOrEqual(3)
+      expect(snapshot.faces.length).toBeGreaterThan(0)
       expect(snapshot.faces.every(Number.isFinite)).toBe(true)
       // Exploding never drops dice — every face that landed counts
       expect(snapshot.dropped).toBe(0)
@@ -375,5 +306,34 @@ test.describe('physical execution at 390x844', () => {
         snapshot.faces.reduce((sum, face) => sum + face, 0),
       )
     }).toPass({ timeout: 90_000 })
+  })
+
+  test('resets an exploded roll to its own dice, and the next throw explodes afresh', async ({ page }) => {
+    test.setTimeout(240_000)
+    await openBuilder(page)
+    // Twenty d4s all miss their 4 about once in 300 throws, so allow a few.
+    await press(page, 'Numbers', '2', '0', 'Dice', 'Add 1 D4 die', 'Rules', 'Explode on')
+    await saveAdvanced(page, 'Exploding burst')
+    await press(page, 'Roll Exploding burst')
+    const reset = page.getByRole('button', { name: 'Reset to 20 dice', exact: true })
+    const table = page.getByTestId('solo-room')
+    const total = page.getByTestId('roll-grand-total')
+
+    for (let round = 0; round < 2; round++) {
+      await expect(async () => {
+        if (await reset.isVisible()) return
+        if (/^\d+$/.test(await total.innerText())) await press(page, 'Roll dice')
+        await expect(reset).toBeVisible({ timeout: 30_000 })
+      }).toPass({ timeout: 90_000 })
+      expect(Number(await table.getAttribute('data-room-dice-count'))).toBeGreaterThan(20)
+      if (round === 0) await page.screenshot({ path: 'e2e/screenshots/roll-reset.png' })
+      const before = Number(await total.innerText())
+      await reset.click()
+      await expect(table).toHaveAttribute('data-room-dice-count', '20')
+      await expect(reset).toHaveCount(0)
+      expect(Number(await total.innerText())).toBeLessThan(before)
+      await expect(page.getByTestId('edit-table-roll')).toHaveAccessibleName(/^Edit roll: Exploding burst, total \d+$/)
+      await press(page, 'Roll dice')
+    }
   })
 })

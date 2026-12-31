@@ -178,7 +178,7 @@ Before considering a feature complete:
 src/
 ├── components/        # React components
 │   ├── dice/         # Dice-specific components
-│   ├── icons/        # Icon components (DiceIcon, DiceIconWithNumber)
+│   ├── icons/        # Icon components (DiceIcon, HudIcon, RarityLabel)
 │   ├── layout/       # Layout components (BottomNav, DiceToolbar, etc.)
 │   ├── panels/       # UI panels (Settings, ThemeSelector, etc.)
 │   └── *.tsx         # UI components

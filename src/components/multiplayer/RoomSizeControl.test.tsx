@@ -1,77 +1,76 @@
 import { fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { ThemeContext } from '../../contexts/ThemeContext'
-import { defaultTheme } from '../../themes/tokens'
 import type { EngineConfig } from '../../lib/multiplayerMessages'
-import { useMultiplayerStore } from '../../store/useMultiplayerStore'
-import { RoomSizeControl } from './RoomSizeControl'
+import { SOLO_WORKER_SERVER_URL, useMultiplayerStore } from '../../store/useMultiplayerStore'
+import { useUIStore } from '../../store/useUIStore'
+import { RoomSizeControl, TableSizeSetting } from './RoomSizeControl'
 
-function bounds(arenaHalfX: number, arenaHalfZ: number): EngineConfig {
-  return { arenaHalfX, arenaHalfZ } as unknown as EngineConfig
+const send = vi.fn()
+const sent = () => send.mock.calls.map(([data]) => JSON.parse(data))
+
+function table(arenaHalfX: number, arenaHalfZ: number, state = {}) {
+  useMultiplayerStore.setState({
+    connectionStatus: 'connected', socket: { send } as unknown as WebSocket, isHost: true,
+    engineConfig: { arenaHalfX, arenaHalfZ } as EngineConfig, ...state,
+  })
 }
 
-function renderControl(props: { disabled?: boolean; showAuto?: boolean } = {}) {
-  return render(
-    <ThemeContext.Provider
-      value={{
-        currentTheme: defaultTheme,
-        setTheme: vi.fn(),
-        availableThemes: [defaultTheme],
-        ownedThemes: [defaultTheme.id],
-        purchaseTheme: vi.fn(async () => true),
-      }}
-    >
-      <RoomSizeControl {...props} />
-    </ThemeContext.Provider>,
-  )
-}
+beforeEach(() => {
+  send.mockClear()
+  useMultiplayerStore.getState().reset()
+  useUIStore.getState().setTableSize('medium')
+})
+afterEach(() => useMultiplayerStore.getState().reset())
 
 describe('RoomSizeControl', () => {
-  beforeEach(() => {
-    useMultiplayerStore.getState().reset()
-  })
-  afterEach(() => {
-    useMultiplayerStore.getState().reset()
-  })
+  it('shows the room as it is, and changes size without touching shape or the other way round', () => {
+    table(6, 6)
+    render(<RoomSizeControl />)
+    expect(screen.getByRole('radio', { name: 'Medium' })).toBeChecked()
+    expect(screen.getByRole('radio', { name: '1:1' })).toBeChecked()
 
-  it('highlights the active preset from the room bounds and resizes on click', () => {
-    const send = vi.fn()
-    useMultiplayerStore.setState({
-      connectionStatus: 'connected',
-      socket: { send } as unknown as WebSocket,
-      isHost: true,
-      engineConfig: bounds(4.5, 8),
-    })
-
-    renderControl()
-
-    // 4.5 x 8 → the 9:16 portrait preset is active.
-    expect(screen.getByTestId('arena-preset-9:16')).toHaveAttribute('aria-checked', 'true')
-    expect(screen.getByTestId('arena-preset-16:9')).toHaveAttribute('aria-checked', 'false')
-
-    fireEvent.click(screen.getByTestId('arena-preset-16:9'))
-    expect(send).toHaveBeenCalledTimes(1)
-    expect(JSON.parse(send.mock.calls[0][0])).toEqual({ type: 'set_arena', aspect: 16 / 9 })
+    fireEvent.click(screen.getByRole('radio', { name: 'Huge' }))
+    fireEvent.click(screen.getByRole('radio', { name: '16:9' }))
+    const [size, shape] = sent()
+    expect(size).toMatchObject({ type: 'set_arena', aspect: 1 })
+    expect(size.area).toBeCloseTo(144 * 1.6 ** 2)
+    expect(shape).toEqual({ type: 'set_arena', aspect: 16 / 9, area: 144 })
+    // Nothing is saved to this device: the table belongs to the room.
+    expect(useUIStore.getState().tableSize).toBe('medium')
   })
 
-  it('is read-only (disabled) for non-hosts', () => {
-    useMultiplayerStore.setState({ engineConfig: bounds(6, 6) })
-    renderControl({ disabled: true })
+  it('is read-only for guests', () => {
+    table(9.6, 9.6, { isHost: false })
+    render(<RoomSizeControl disabled />)
+    expect(screen.getByRole('radio', { name: 'Huge' })).toBeChecked()
+    for (const option of screen.getAllByRole('radio')) expect(option).toBeDisabled()
+  })
+})
 
-    expect(screen.getByTestId('arena-preset-1:1')).toBeDisabled()
-    expect(screen.getByTestId('arena-preset-9:16')).toBeDisabled()
-    expect(screen.getByText(/host controls/i)).toBeInTheDocument()
+describe('TableSizeSetting', () => {
+  it('resizes a solo table to this screen and remembers it', () => {
+    table(6, 5, { serverUrl: SOLO_WORKER_SERVER_URL })
+    render(<TableSizeSetting />)
+    fireEvent.click(screen.getByRole('radio', { name: 'Large' }))
+    const [{ aspect, area }] = sent()
+    expect(aspect).toBeCloseTo(window.innerWidth / window.innerHeight)
+    expect(area).toBeGreaterThan(144)
+    expect(screen.getByRole('radio', { name: 'Large' })).toBeChecked()
+    expect(localStorage.getItem('tableSize')).toBe('large')
   })
 
-  it('offers a Fit-window action when showAuto is set', () => {
-    useMultiplayerStore.setState({
-      connectionStatus: 'connected',
-      socket: { send: vi.fn() } as unknown as WebSocket,
-      isHost: true,
-      engineConfig: bounds(6, 6),
-    })
-    renderControl({ showAuto: true })
-    expect(screen.getByTestId('arena-preset-fit')).toBeInTheDocument()
+  it('lets a host change the shared table, and stays out of a guest\'s settings', () => {
+    table(4.5, 8, { serverUrl: 'wss://rooms.test' })
+    const { unmount } = render(<TableSizeSetting />)
+    expect(screen.getByText('Changes the table for everyone.')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('radio', { name: 'Small' }))
+    expect(sent()[0]).toMatchObject({ type: 'set_arena', aspect: 4.5 / 8 })
+    expect(localStorage.getItem('tableSize')).toBe('medium')
+    unmount()
+
+    useMultiplayerStore.setState({ isHost: false })
+    render(<TableSizeSetting />)
+    expect(screen.queryByRole('radio')).toBeNull()
   })
 })

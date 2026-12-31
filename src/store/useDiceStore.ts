@@ -1,11 +1,15 @@
 import { create } from 'zustand'
+import type { SavedRoll } from '../types/savedRolls'
 import { persist, createJSONStorage } from 'zustand/middleware'
 import { createClientId } from '../lib/clientId'
+import { formatSavedRoll } from '../lib/diceHelpers'
 import type { DicePresentationMetadata } from '../lib/multiplayerMessages'
 import { percentileSumCorrection } from '../lib/percentileRolls'
 import {
   aggregateSavedRollPlan,
+  canScoreWithout,
   facesFromSettled,
+  getPlanDiceIds,
   type SavedRollPlan,
 } from '../lib/savedRollPlan'
 
@@ -39,6 +43,7 @@ export interface RollSnapshot {
    * `percentileSumCorrection`.
    */
   sum: number
+  calculation?: { name: string; formula: string }
   timestamp: number
   /** Multiplayer-only: who rolled. Null/undefined in local mode. */
   player?: {
@@ -54,16 +59,23 @@ export interface RollSnapshot {
  * perDieBonuses uses Map which does not serialize to JSON.
  */
 export interface ActiveSavedRoll {
+  /** The roll as played, independent of future edits to the saved copy. */
+  recipe?: SavedRoll
   name: string
   flatBonus: number
   perDieBonuses: Map<string, number> // dice instance ID → per-die bonus
-  /**
-   * Advanced mechanics for this roll, mapped onto the physical dice the room
-   * spawned. Present only for rolls that use keep/drop, exploding, reroll,
-   * clamps or success counting; without it the total is the plain
-   * faces + bonuses sum. See `src/lib/savedRollPlan.ts`.
-   */
+  /** Maps the recipe's terms to physical dice, including follow-up waves. */
   plan?: SavedRollPlan
+  /** Physical members the current reroll wave is replacing, not manual edits. */
+  replacingIds?: readonly string[]
+}
+
+/** Save the expression as thrown, never a pointer into an editable library. */
+export function snapshotCalculation(active: ActiveSavedRoll | null, dice: DieSettledState[]): RollSnapshot['calculation'] {
+  if (!active?.recipe || !active.plan) return
+  const members = new Set(getPlanDiceIds(active.plan))
+  if (dice.length !== members.size || dice.some(die => !members.has(die.diceId))) return
+  return { name: active.name, formula: formatSavedRoll(active.recipe, false) }
 }
 
 /**
@@ -295,7 +307,10 @@ function buildCycleSnapshot(
     // total stays a plain sum by design — see src/lib/percentileRolls.ts).
     : cycleDice.reduce((acc, d) => acc + d.value, 0) + percentileSumCorrection(cycleDice)
 
-  return { id: newRollSnapshotId(), dice: cycleDice, sum, timestamp: Date.now() }
+  return {
+    id: newRollSnapshotId(), dice: cycleDice, sum, timestamp: Date.now(),
+    calculation: snapshotCalculation(activeSavedRoll, cycleDice),
+  }
 }
 
 /**
@@ -373,6 +388,17 @@ function completionCoversRow(row: RollSnapshot, completion: Omit<RollSnapshot, '
   if (row.player && completion.player && row.player.id !== completion.player.id) return false
   const completed = new Set(completion.dice.map((die) => die.diceId))
   return row.dice.every((die) => completed.has(die.diceId))
+}
+
+/** Whether losing these dice leaves a roll that is still in progress, or can no longer be scored. */
+function breaksLoadedRoll(state: DiceStore, ids: readonly string[]): boolean {
+  const { activeSavedRoll: active, savedRollExecution, settledDice, rollingDice } = state
+  if (!active?.plan) return false
+  const members = new Set(getPlanDiceIds(active.plan))
+  const lost = ids.filter(id => members.has(id) && !(savedRollExecution && active.replacingIds?.includes(id)))
+  if (!lost.length) return false
+  return savedRollExecution !== null
+    || !canScoreWithout(active.plan, id => lost.includes(id) || !(settledDice.has(id) || rollingDice.has(id)))
 }
 
 export const useDiceStore = create<DiceStore>()(
@@ -547,6 +573,7 @@ export const useDiceStore = create<DiceStore>()(
       },
 
       removeDieState: (diceId: string) => {
+        if (breaksLoadedRoll(get(), [diceId])) get().clearActiveSavedRoll()
         set((state) => {
           const newSettled = new Map(state.settledDice)
           newSettled.delete(diceId)
@@ -605,6 +632,7 @@ export const useDiceStore = create<DiceStore>()(
         removedIds: readonly string[],
         player?: RollSnapshot['player'],
       ) => {
+        if (breaksLoadedRoll(get(), removedIds)) get().clearActiveSavedRoll()
         set((state) => {
           const newSettled = new Map(state.settledDice)
           const newRolling = new Set(state.rollingDice)
@@ -667,37 +695,22 @@ export const useDiceStore = create<DiceStore>()(
       },
 
       clearAllDieStates: () => {
-        set({
-          settledDice: new Map(),
-          rollingDice: new Set(),
-          currentRollCycleDice: new Set(),
-          // The cycle is gone, so a pending orphan mark has nothing left to
-          // record and its row is nobody's to supersede any more.
-          orphanedCycle: null,
-          provisionalRollRowId: null,
-          // The notice describes the roll being cleared away, so it goes with it.
-          rollNotice: null,
-        })
+        get().cancelSavedRollExecution()
+        set({ settledDice: new Map(), rollingDice: new Set() })
       },
 
       setActiveSavedRoll: (roll: ActiveSavedRoll) => {
         set({ activeSavedRoll: roll })
       },
 
-      /**
-       * Forget the saved-roll context.
-       *
-       * MUST NOT touch `savedRollWavesPending`. Every spawn goes through
-       * `useMultiplayerDiceBackend.addDie`/`addGenericDie`, whose first act is
-       * to call this — including the spawns that `savedRollExecution` itself
-       * issues for reroll and explosion waves. Clearing the wave flag here
-       * tore down wave tracking on the first follow-up spawn, splitting the
-       * roll across several history rows. The flag is owned exclusively by
-       * `beginSavedRollWaves` / `finishSavedRollWaves`; the executor
-       * re-publishes the plan after each wave's spawns.
-       */
+      // Manual edits must stop a live observer before it can republish a stale
+      // plan. After completion keep the claim for a delayed roll_complete.
       clearActiveSavedRoll: () => {
-        set({ activeSavedRoll: null })
+        if (get().savedRollExecution) {
+          get().cancelSavedRollExecution()
+          return
+        }
+        set({ activeSavedRoll: null, restartSavedRollExecution: null, rollNotice: null })
       },
 
       // Invalidate the executor BEFORE resetting its bookkeeping. Aborting its

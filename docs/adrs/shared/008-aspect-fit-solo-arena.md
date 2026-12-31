@@ -53,6 +53,22 @@ client per room.
   reads the ACTUAL walls its room simulates (camera fit, wall rendering, escape
   recovery) — never a copied literal.
 
+### The screen is the dice box (amended 2026/12/31)
+
+Solo fits the whole screen, not the space left over by controls:
+
+* The solo floor MUST be sized from the window, and the camera MUST put its walls on the
+  screen edges at the height of a die's top face (`frameTable`). `ARENA_VIEWPORT_FILL` is `1`.
+* Controls MUST float over the table without reserving room for themselves. Opening the dice
+  drawer or hiding the controls MUST NOT move the camera.
+* Each control carries `.hud-piece`. `HudFade` makes it nearly transparent while one of the
+  player's **own** dice moves beneath it, and brings it back shortly after. Other players'
+  dice MUST NOT fade anything.
+* The eye button hides everything except the total and itself.
+* Bounds stay frozen until the player picks a table size (ADR 009). When the phone turns, `boxRotation` turns the view with it,
+  so the walls stay on the edges and settled dice stay put. Shared rooms keep the host's shape
+  and the player's own rotation.
+
 ### SI unit re-anchor (constant *values*, within ADR 007's regime)
 
 Alongside the aspect-fit work, the engine constants were re-anchored to a real

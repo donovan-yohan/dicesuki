@@ -28,6 +28,20 @@ export function buildRoomUrl(roomId: string, options: BuildRoomUrlOptions = {}):
   return `${origin.replace(/\/$/, '')}/room/${encodeURIComponent(trimmed)}`
 }
 
+/** Read the case-sensitive nanoid issued by the room server, never a navigation target. */
+export function parseRoomCode(input: string, origin = window.location.origin): string | null {
+  const text = input.trim()
+  if (/^[a-zA-Z0-9_-]{6}$/.test(text)) return text
+  if (!/^(?:https?:\/\/|\/room\/)/i.test(text)) return null
+  try {
+    const url = new URL(text, origin)
+    if (url.origin !== origin || url.username || url.password) return null
+    return /^\/room\/([a-zA-Z0-9_-]{6})\/?$/.exec(url.pathname)?.[1] ?? null
+  } catch {
+    return null
+  }
+}
+
 export type ShareOutcome = 'shared' | 'copied' | 'dismissed' | 'error'
 
 /**

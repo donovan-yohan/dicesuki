@@ -220,6 +220,25 @@ describe('DiceToolbar', () => {
     expect(screen.getByRole('button', { name: /add favorite bench d6/i })).toBeInTheDocument()
   })
 
+  it.each([
+    [['Lucky D6'], 'Your favorite D6 is already on the table.'],
+    [['Lucky D6', 'Other D6'], 'Your favorite D6 dice are already on the table.'],
+  ])('says %j are in play instead of asking for favorites the player already has', (names, sentence) => {
+    useMultiplayerStore.setState({
+      localPlayerId: 'p1',
+      dice: new Map(names.map(name => {
+        const { id } = addNamedDie(name, 'd6', 'common', { isFavorite: true })
+        return [id, makeMultiplayerDie({ id, presentation: { inventoryDieId: id } })]
+      })),
+    })
+
+    renderToolbar()
+    fireEvent.click(screen.getByRole('button', { name: 'Favorite D6 dice (on the table)' }))
+
+    expect(screen.getByTestId('favorite-dice-empty-hint')).toHaveTextContent(sentence)
+    expect(screen.getByTestId('dice-toolbar-live-region')).toHaveTextContent(sentence)
+  })
+
   it('shows the favorites star on every slot, including types with no favorites', () => {
     addNamedDie('Lucky D20', 'd20', 'rare', { isFavorite: true })
 
@@ -390,13 +409,15 @@ describe('DiceToolbar', () => {
     expect(onClearAllDice).toHaveBeenCalledOnce()
   })
 
-  it('pins trash outside the scrolling shapes and inventory list', () => {
+  it('pins the inventory and trash below the scrolling shapes', () => {
     const { onClearAllDice } = renderToolbar()
     const scroll = screen.getByTestId('dice-toolbar-scroll')
     const trash = screen.getByRole('button', { name: 'Clear all dice' })
     expect(scroll).not.toContainElement(trash)
     expect(screen.getByTestId('dice-toolbar-rail')).toContainElement(trash)
-    expect(scroll).toContainElement(screen.getByRole('button', { name: 'Open full dice inventory' }))
+    const inventory = screen.getByRole('button', { name: 'Open full dice inventory' })
+    expect(scroll).not.toContainElement(inventory)
+    expect(screen.getByTestId('dice-toolbar-rail')).toContainElement(inventory)
     expect(scroll.querySelectorAll('[data-testid^="dice-quick-slot-"]')).toHaveLength(6)
     fireEvent.click(trash)
     expect(onClearAllDice).toHaveBeenCalledOnce()

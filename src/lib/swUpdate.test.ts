@@ -149,6 +149,7 @@ describe('startServiceWorkerUpdates', () => {
       rollingDice: new Set(),
       currentRollCycleDice: new Set(),
       savedRollWavesPending: false,
+      savedRollExecution: null,
     })
     reload = vi.fn<() => void>()
   })
@@ -201,6 +202,17 @@ describe('startServiceWorkerUpdates', () => {
     useMultiplayerStore.setState({ dice: new Map() })
 
     expect(reload).toHaveBeenCalledTimes(1)
+  })
+
+  it('waits out a saved roll that has cleared the old dice and not yet thrown the new ones', () => {
+    enterRoom('worker', ['die-1'])
+    stop = startServiceWorkerUpdates({ reload })
+    capturedOptions().onNeedReload?.()
+
+    useDiceStore.setState({ savedRollExecution: new AbortController() })
+    useMultiplayerStore.setState({ dice: new Map() })
+
+    expect(reload).not.toHaveBeenCalled()
   })
 
   it('reloads a deferred update as soon as the tab is hidden', () => {

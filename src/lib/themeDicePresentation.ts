@@ -3,16 +3,17 @@ import type { DicePresentationMetadata } from './multiplayerMessages'
 import { createBasicDicePresentation } from './basicDice'
 import { getBundledGltfDiceAsset, getCatalogAssetVersion, getCatalogItemByKey } from './collectibleCatalog'
 
-const THEME_DICE_SETS: ReadonlyMap<string, string> = new Map([
-  ['sunlit-glade-cel', 'woodland-sculpted-set'],
-  ['cyberpunk-cutline', 'cyberpunk-cutline-set'],
-  ['monster-dungeon', 'monster-dungeon-set'],
-])
+export const STANDARD_DICE_SETS = [
+  { themeId: 'default', name: 'Classic', setId: undefined },
+  { themeId: 'sunlit-glade-cel', name: 'Woodland', setId: 'woodland-sculpted-set' },
+  { themeId: 'cyberpunk-cutline', name: 'Cutline', setId: 'cyberpunk-cutline-set' },
+  { themeId: 'monster-dungeon', name: 'Dungeon', setId: 'monster-dungeon-set' },
+] as const
 const STANDARD_SHAPES = new Set<DiceShape>(['d4', 'd6', 'd8', 'd10', 'd12', 'd20'])
 
 /** Infinite visual supply, not a collectible instance or an ownership grant. */
 export function createThemeDicePresentation(themeId: string | undefined, shape: DiceShape): DicePresentationMetadata {
-  const setId = themeId ? THEME_DICE_SETS.get(themeId) : undefined
+  const setId = STANDARD_DICE_SETS.find(set => set.themeId === themeId)?.setId
   const item = setId && STANDARD_SHAPES.has(shape) ? getCatalogItemByKey(`${setId}/${shape}`) : undefined
   const asset = item ? getCatalogAssetVersion(item.assetVersionId) : undefined
   if (!item || item.diceType !== shape || item.setId !== setId || !asset

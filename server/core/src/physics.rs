@@ -451,6 +451,12 @@ pub const ARENA_MIN_HALF_EXTENT: f32 = 3.0;
 /// - `24.0` (current): 48 U = 76.8 cm across — a big-monitor ceiling that keeps the
 ///   playfield dense enough to find dice and bounds per-tick broad-phase cost.
 pub const ARENA_MAX_HALF_EXTENT: f32 = 24.0;
+/// Smallest floor area (U²) a host may choose for a room (Shared-ADR-009).
+/// - `84.0` (current): the least floor that drops a full [`crate::room::MAX_DICE`]
+///   batch in two layers. A smaller one starts the rest above the lid, and they
+///   settle on top of it. The client's `MIN_SOLO_FLOOR_AREA` mirrors this.
+/// - No matching maximum: [`ARENA_MAX_HALF_EXTENT`] caps the longer side.
+pub const ARENA_MIN_FLOOR_AREA: f32 = 84.0;
 
 /// Horizontal footprint (floor half-extents, world units) of a room's arena.
 ///
@@ -504,6 +510,22 @@ impl ArenaBounds {
             half_x: (AREA * aspect).sqrt(),
             half_z: (AREA / aspect).sqrt(),
         }
+    }
+
+    /// Fit the arena to `aspect` (= width / height) with a chosen floor `area` (U²),
+    /// so a host can give the same table more or less room (Shared-ADR-009).
+    ///
+    /// Unlike [`ArenaBounds::from_half_extents`] this never bends the shape to fit a
+    /// limit: `area` is clamped to at least [`ARENA_MIN_FLOOR_AREA`] and to whatever
+    /// keeps the longer side within [`ARENA_MAX_HALF_EXTENT`]. `aspect` is clamped to
+    /// `[0.3, 3.6]`, the range over which the minimum area still drops a full batch.
+    #[must_use]
+    pub fn from_aspect_and_area(aspect: f32, area: f32) -> Self {
+        let aspect = if aspect.is_finite() { aspect.clamp(0.3, 3.6) } else { WALL_HALF_X / WALL_HALF_Z };
+        let longest = 4.0 * ARENA_MAX_HALF_EXTENT * ARENA_MAX_HALF_EXTENT * aspect.min(1.0 / aspect);
+        let area = if area.is_finite() { area } else { 4.0 * WALL_HALF_X * WALL_HALF_Z };
+        let quarter = area.clamp(ARENA_MIN_FLOOR_AREA, longest) / 4.0;
+        Self { half_x: (quarter * aspect).sqrt(), half_z: (quarter / aspect).sqrt() }
     }
 
     /// Build the arena to match a **full world width × depth** (the visible
@@ -1062,6 +1084,23 @@ mod tests {
         let nan = ArenaBounds::from_half_extents(f32::NAN, f32::INFINITY);
         assert_eq!(nan.half_x, ARENA_MIN_HALF_EXTENT);
         assert_eq!(nan.half_z, ARENA_MIN_HALF_EXTENT);
+    }
+
+    #[test]
+    fn from_aspect_and_area_keeps_the_shape_at_every_limit() {
+        let standard = 4.0 * WALL_HALF_X * WALL_HALF_Z;
+        let b = ArenaBounds::from_aspect_and_area(9.0 / 16.0, standard);
+        assert!((b.half_x - WALL_HALF_X).abs() < 1e-4 && (b.half_z - WALL_HALF_Z).abs() < 1e-4);
+        for aspect in [0.3_f32, 0.46, 1.0, 2.16, 3.6] {
+            for area in [-1.0_f32, 0.0, 92.0, 369.0, 1e9] {
+                let b = ArenaBounds::from_aspect_and_area(aspect, area);
+                assert!((b.half_x / b.half_z - aspect).abs() < 1e-3, "{aspect} {area}");
+                assert!(4.0 * b.half_x * b.half_z >= ARENA_MIN_FLOOR_AREA - 0.01);
+                assert!(b.half_x.max(b.half_z) <= ARENA_MAX_HALF_EXTENT + 0.001);
+            }
+        }
+        let b = ArenaBounds::from_aspect_and_area(f32::NAN, f32::NAN);
+        assert!((b.half_x - WALL_HALF_X).abs() < 1e-4 && (b.half_z - WALL_HALF_Z).abs() < 1e-4);
     }
 
     #[test]

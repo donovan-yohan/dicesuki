@@ -11,7 +11,7 @@ import rustSrc from '../../server/core/src/messages.rs?raw'
  */
 describe('arena resize protocol (TS <-> Rust)', () => {
   it('the client declares set_arena (out) and arena_changed (in)', () => {
-    expect(tsSrc).toMatch(/interface SetArenaMessage \{[\s\S]*?type: 'set_arena'[\s\S]*?aspect: number/)
+    expect(tsSrc).toMatch(/interface SetArenaMessage \{[\s\S]*?type: 'set_arena'[\s\S]*?aspect: number\s+area\?: number/)
     expect(tsSrc).toMatch(/interface ArenaChangedMessage \{[\s\S]*?type: 'arena_changed'[\s\S]*?config: EngineConfig/)
     // Registered in the unions.
     expect(tsSrc).toMatch(/\|\s*SetArenaMessage/)
@@ -19,7 +19,7 @@ describe('arena resize protocol (TS <-> Rust)', () => {
   })
 
   it('the Rust core declares SetArena (client) and ArenaChanged (server)', () => {
-    expect(rustSrc).toMatch(/SetArena \{\s*aspect: f32/)
+    expect(rustSrc).toMatch(/SetArena \{\s*aspect: f32,[\s\S]*?area: Option<f32>/)
     expect(rustSrc).toMatch(/ArenaChanged \{\s*config: crate::config::EngineConfig/)
   })
 })

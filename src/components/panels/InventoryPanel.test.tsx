@@ -142,9 +142,10 @@ describe('InventoryPanel', () => {
   })
 
   it('only mounts previews for the visible dice window until more are requested', () => {
+    const now = Date.now()
     for (let index = 0; index < 30; index += 1) {
       addNamedDie(`Batch Die ${index}`, 'd6', 'common', 'batch-set', {
-        acquiredAt: Date.now() - index,
+        acquiredAt: now - index,
       })
     }
 
